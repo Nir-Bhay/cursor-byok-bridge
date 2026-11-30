@@ -60,7 +60,9 @@ export class OpenAIChatProvider implements LLMProvider {
         }
 
         // OpenAI reasoning_effort: minimal | low | medium | high | xhigh | max
-        if (request.thinkingLevel) {
+        // Only send reasoning_effort when thinking is explicitly enabled for the model.
+        // Sending it to a model that doesn't support it triggers "Thinking configuration incomplete".
+        if (request.thinking && request.thinkingLevel) {
             params.reasoning_effort = request.thinkingLevel;
         }
 

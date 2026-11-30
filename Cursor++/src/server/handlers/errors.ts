@@ -253,6 +253,20 @@ function inferRetryable(rawMessage: string): boolean {
   if (msg.includes('does not match pattern'))
     return false
 
+  // Context window exceeded — retrying with the same messages would always fail.
+  // Stop the "Reconnecting" loop immediately and show a clear non-retryable error.
+  if (/maximum context length|context length is \d+ token|context_length_exceeded|reduce the length/i.test(msg))
+    return false
+  if (msg.includes('your messages are about') && msg.includes('tokens'))
+    return false
+
+  // Thinking / reasoning config errors — model doesn't support the parameter sent.
+  // Retrying with the same params achieves nothing.
+  if (msg.includes('thinking configuration incomplete') || msg.includes('thinking_config'))
+    return false
+  if (/reasoning_effort.*not supported|does not support.*reasoning/i.test(msg))
+    return false
+
   // Other — can be retryed
 
   return true

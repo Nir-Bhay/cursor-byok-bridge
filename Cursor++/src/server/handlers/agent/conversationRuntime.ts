@@ -743,7 +743,11 @@ export async function* handleConversationRun(
 ): AsyncIterable<AgentServerMessage> {
   const route = resolveProviderRuntime(parsed.modelId)
   const requestedContextTokenLimit = parsed.contextTokenLimit
-  if (parsed.contextTokenLimit === undefined) {
+  // Always hard-cap the context window at the route's configured limit.
+  // This prevents the client's "1M" context picker from blowing past a
+  // provider's real maximum (e.g. 100milionseek supports 198K, not 1M)
+  // which would cause infinite "Reconnecting" loops due to 400 context-too-long.
+  if (parsed.contextTokenLimit === undefined || parsed.contextTokenLimit > route.contextTokenLimit) {
     parsed.contextTokenLimit = route.contextTokenLimit
   }
   const contextTokenLimit = parsed.contextTokenLimit ?? route.contextTokenLimit
