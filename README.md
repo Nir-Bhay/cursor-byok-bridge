@@ -161,6 +161,9 @@ Configuration files live in `~/.ccursor/` (`%USERPROFILE%\.ccursor\` on Windows)
 
 ---
 
-## License
+## License & Attribution
 
 Licensed under the [AGPL-3.0-or-later](LICENSE) license.
+
+- **Upstream Attribution:** Based on [CometixSpace/CCursor](https://github.com/CometixSpace/CCursor) (AGPL-3.0-or-later). All modifications in this fork are documented in the git history and maintained strictly for educational study, protocol research, and compatibility testing.
+- See [DISCLAIMER.md](DISCLAIMER.md) for the full legal and educational notice.
