@@ -10,10 +10,13 @@ import {
 } from './shared';
 
 /**
- * MCP image data 防御性处理: proto McpImageContent.data 是 bytes,
- * 如果 MCP server 返回 undefined / base64 string / 非 bytes → proto 序列化 crash:
+ * MCP image data defensive processing: proto McpImageContent.data is bytes,
+
+ * If MCP server returns undefined / base64 string / non-bytes → proto serialization crash:
+
  *   "cannot encode field agent.v1.McpImageContent.data to binary: invalid uint32: undefined"
- * 导致 SSE stream 断开 + 客户端 checkpoint corrupt + 历史消息丢失。
+ * Causes SSE stream disconnection + client checkpoint corruption + historical message loss.
+
  */
 export function normalizeImageData(raw: unknown): Uint8Array {
     if (raw instanceof Uint8Array) return raw;
@@ -26,18 +29,26 @@ export function normalizeImageData(raw: unknown): Uint8Array {
 }
 
 /**
- * 渲染客户端溢写到文件的 MCP 输出。
+ * Renders MCP output that the client overwrites to a file.
+
  *
- * 客户端 (cursor-agent-exec) 在 MCP 工具响应超过 40000 bytes 时,会把内容写到
- * {projectDir}/agent-tools/{uuid}.txt,然后把该 content item 的 text 置空、
- * 改带 output_location {file_path, size_bytes, line_count} 回传。
+ * When the MCP tool response exceeds 40000 bytes, the client (cursor-agent-exec) will write the content to
+
+ * {projectDir}/agent-tools/{uuid}.txt, and then leave the text of the content item blank.
+
+ * Change output_location {file_path, size_bytes, line_count} to be returned.
+
  *
- * 若只读 text,这里会得到空串并被 filter 掉,LLM 只看到
- * "MCP tool completed successfully." —— 以为工具没有输出,实际结果在文件里。
+ * If you only read text, you will get an empty string and filter it out, and LLM will only see
+
+ * "MCP tool completed successfully." - It is thought that the tool has no output, but the actual results are in the file.
+
  *
- * 文案 1:1 复刻客户端渲染函数 (main.unminify.js:25866 附近):
+ * Copywriting 1:1 replica of client rendering function (near main.unminify.js:25866):
+
  *   `${leadText ?? 'Content'} written to file: ${filePath}`
- *   `Size: ${1024 以上按 KB 一位小数,否则 bytes}, ${lineCount} lines`
+ *   `Size: ${1024 or above, one decimal place in KB, otherwise bytes}, ${lineCount} lines`
+
  */
 function formatOutputLocation(location: Record<string, unknown>): string {
     const filePath = str(location.filePath);
@@ -227,7 +238,8 @@ export function buildMcpToolResultText(
                     if (content.case === 'text') {
                         const textValue = obj(content.value);
                         const text = str(textValue.text);
-                        // 溢写的 item: text 为空,真正内容在 outputLocation 指向的文件里
+                        // The overwritten item: text is empty, and the real content is in the file pointed to by outputLocation.
+
                         if (!text && textValue.outputLocation)
                             return formatOutputLocation(obj(textValue.outputLocation));
                         return text;

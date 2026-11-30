@@ -82,17 +82,22 @@ function splitSubagentDefinitionsFromTools(tools: LLMTool[]): { sanitizedTools: 
   }
 }
 
-/** 工具 schema 的计数文本 — 空集不产出 "[]",免得凭空多算 token */
+/** The counting text of the tool schema - an empty set does not produce "[]" to avoid over-counting tokens out of thin air */
+
 function toolSchemaText(tools: LLMTool[]): string {
   return tools.length > 0 ? JSON.stringify(tools) : ''
 }
 
 /**
- * 拼接分类文本,丢掉空片段。
+ * Splice the classified text and discard the empty segments.
+
  *
- * 直接用 `${a}\n${b}` 在全空时会得到 "\n",countTokens 记 1 —— 而
- * toBreakdownCategories() 只输出 tokens > 0 的分类,于是 UI 上会凭空
- * 多出一行 "MCP: 1 token"。
+ * Directly using `${a}\n${b}` will get "\n" when all is empty, and countTokens will be recorded as 1 - and
+
+ * toBreakdownCategories() only outputs categories with tokens > 0, so the UI will appear out of thin air
+
+ * There is an extra line "MCP: 1 token".
+
  */
 function joinSections(...parts: string[]): string {
   return parts.filter(p => p && p.trim() !== '').join('\n')
@@ -104,25 +109,36 @@ export function buildContextBreakdown(params: {
   requestMessages: LLMMessage[]
   requestTools: LLMTool[]
   /**
-   * MCP 工具名集合 — 用来把 MCP schema 从内置工具里分出来。
+   * MCP tool name collection — used to separate MCP schema from built-in tools.
+
    *
-   * tools 与 mcp 两个分类按**来源**划分,不按性质:
-   *   tools — 内置工具 (含 GetDynamicTools/CallDynamicTool 这两个 meta 工具)
-   *   mcp   — 一切 MCP 来的东西
+   * The two categories of tools and mcp are divided by **source**, not by nature:
+
+   *   tools — built-in tools (including the two meta tools GetDynamicTools/CallDynamicTool)
+
+   *   mcp — Everything from MCP
+
    *
-   * 必须这么分,否则 legacy 与 dynamic 两种模式口径会打架:
-   * legacy 下 MCP 工具进扁平 requestTools,dynamic 下同一份 schema 走
-   * GetDynamicTools 的结果进对话历史 —— 若按性质划分,切模式时数字会莫名跳动,
-   * 也就没法回答"我装的 MCP 到底吃了多少 context"这个真正有决策价值的问题。
+   * It must be divided like this, otherwise the two mode calibers, legacy and dynamic, will fight:
+
+   * The MCP tools under legacy are flattened in requestTools, and the dynamic one is under the same schema.
+
+   * The results of GetDynamicTools are entered into the conversation history - if divided by nature, the numbers will jump inexplicably when switching modes.
+
+   * Therefore, there is no way to answer the question "how much context did the MCP I installed eat", which is really valuable for decision-making.
+
    */
   mcpToolNames: Set<string>
 }): BreakdownCategory[] {
   const tracker = new ContextTokenTracker()
 
   const toolsText = extractXmlSection(params.systemContent, 'tools')
-  // <dynamic_tools> 取代了旧的 <mcp_file_system> 段 (Cursor 3.15.6)。
-  // 两个 tag 都抓: 旧段虽已不再生成,但历史会话的 system prompt 里可能还有,
-  // 漏掉会让那部分 token 被错记进 system_prompt。
+  // <dynamic_tools> replaces the old <mcp_file_system> section (Cursor 3.15.6).
+
+  // Catch both tags: Although the old segment is no longer generated, there may still be one in the system prompt of the historical session.
+
+  // Omission will cause that part of the token to be incorrectly recorded in system_prompt.
+
   const dynamicToolsText = extractXmlSection(params.systemContent, 'dynamic_tools')
   const mcpFileSystemText = extractXmlSection(params.systemContent, 'mcp_file_system')
   const systemPromptText = params.systemContent
@@ -130,8 +146,10 @@ export function buildContextBreakdown(params: {
     .replace(dynamicToolsText, '')
     .replace(mcpFileSystemText, '')
   const { sanitizedTools, subagentDefinitionsText } = splitSubagentDefinitionsFromTools(params.requestTools)
-  // legacy 模式下 MCP 工具混在扁平 requestTools 里,按名字挑出来归 mcp,
-  // 与 dynamic 模式的 discovery 结果同一口径
+  // In legacy mode, MCP tools are mixed in flat requestTools, and are picked out by name and returned to mcp.
+
+  // The same caliber as the discovery results of dynamic mode
+
   const builtinToolSchemas = sanitizedTools.filter(t => !params.mcpToolNames.has(t.name))
   const mcpToolSchemas = sanitizedTools.filter(t => params.mcpToolNames.has(t.name))
   tracker.addText('system_prompt', systemPromptText)
@@ -147,8 +165,10 @@ export function buildContextBreakdown(params: {
 
   tracker.addText('rules', joinSections(rulesText, manuallyAttachedRulesText, cloudInstructionsText))
   tracker.addText('skills', joinSections(availableSkillsText, attachedSkillsText))
-  // dynamic_tools 段 / mcp_instructions 段 / legacy 扁平表里的 MCP schema
-  // (dynamic 模式下 discovery 结果的那部分在下面按 tool_result 归入同一分类)
+  // dynamic_tools section/mcp_instructions section/legacy MCP schema in flat table
+
+  // (The part of the discovery result in dynamic mode is classified into the same category as tool_result below)
+
   tracker.addText('mcp', joinSections(dynamicToolsText, mcpFileSystemText, mcpInstructionsText, toolSchemaText(mcpToolSchemas)))
   tracker.addText('subagents', joinSections(subagentDefinitionsText, attachedSubagentsText))
 
@@ -165,24 +185,34 @@ export function buildContextBreakdown(params: {
   for (const section of knownPreambleSections)
     conversationText = conversationText.replace(section, '')
 
-  // tool 消息在下面按工具名单独归类,这里排除以免重复计数
-  // (OpenAI/Gemini 形态 content 是 string,会被 extractPlainTextContent 直接返回)
+  // Tool messages are classified separately by tool name below and are excluded here to avoid repeated counting.
+
+  // (OpenAI/Gemini form content is string, which will be returned directly by extractPlainTextContent)
+
   const requestConversationText = params.requestMessages
     .filter(message => message.role !== 'tool')
     .map(message => extractPlainTextContent(message))
     .filter(text => text && text !== params.systemContent && text !== params.preambleUserContent)
     .join('\n')
 
-  // ── 工具结果 ──
+  // ── Tool results ──
+
   //
-  // extractPlainTextContent 只保留 text/thinking block,Anthropic 形态下
-  // tool_result 是 content block,整块被过滤掉 —— 实测 6000 字符的结果
-  // 计出来是 0。OpenAI 形态(role:'tool' + string content)则正常计入,
-  // 两家口径不一致。这里统一按 block/字符串两种形态抽取。
+  // extractPlainTextContent only retains text/thinking block, in Anthropic form
+
+  // tool_result is the content block, and the entire block is filtered out - the actual measured result is 6000 characters
+
+  // It counts as 0. OpenAI form (role:'tool' + string content) is included normally.
+
+  // The two calibers are inconsistent. Here, they are extracted in two forms: block/string.
+
   //
-  // GetDynamicTools 的结果本质是 MCP 工具 schema(单个 40 工具的 namespace
-  // 查询约 6k tokens),归到 mcp 分类才和 legacy 模式下"工具定义"的口径可比;
-  // 留在 conversation 里会让人误以为是对话在膨胀。
+  // The result of GetDynamicTools is essentially the MCP tool schema (namespace of a single 40 tool
+
+  // Query about 6k tokens), which is classified into the mcp category and is comparable to the caliber of "tool definition" in legacy mode;
+
+  // Staying in conversation can give the illusion that the conversation is expanding.
+
   const toolResultTexts: string[] = []
   const mcpDiscoveryTexts: string[] = []
   const cursorDiscoveryTexts: string[] = []
@@ -208,11 +238,15 @@ export function buildContextBreakdown(params: {
 }
 
 /**
- * 抽取消息里的工具结果文本,连同工具名。
+ * Extract the tool result text in the message, along with the tool name.
+
  *
- * 两种 provider 形态:
- *   Anthropic — tool_result 作为 user 消息的 content block
- *   OpenAI/Gemini — role:'tool' 消息,content 直接是字符串
+ * Two provider forms:
+
+ *   Anthropic — tool_result as content block of user message
+
+ *   OpenAI/Gemini — role:'tool' message, content is directly a string
+
  */
 function isCursorOnlyDynamicDiscovery(text: string): boolean {
   try {
@@ -257,14 +291,20 @@ export function normalizeDetectedEditPath(rawPath: string): string {
 }
 
 /**
- * 增量 JSON 值提取器 — flat scanner。
+ * Incremental JSON value extractor — flat scanner.
+
  *
- * 从 LLM 流式 tool_use 参数（JSON chunks）中提取:
- * 1. path（通过 regex 在累积文本上匹配）
- * 2. 目标字段值（通过状态机扫描 key/value string pairs）
+ * Extracted from LLM streaming tool_use parameter (JSON chunks):
+
+ * 1. path (match on accumulated text via regex)
+
+ * 2. Target field value (scan key/value string pairs through state machine)
+
  *
- * 不做完整 JSON parse。忽略 {/[/]/} 结构字符，只关注 "key":"value"。
- * 对嵌套结构（如旧 edits[] 内的 newText）也能自然工作。
+ * Not doing full JSON parse. Ignore {/[/]/} structure characters and only focus on "key":"value".
+
+ * Also works naturally with nested structures (like newText inside old edits[]).
+
  */
 export class EditDeltaExtractor {
   private state: 'SCAN' | 'IN_KEY' | 'COLON' | 'IN_VAL' | 'SKIP_VAL' | 'DONE' = 'SCAN'
@@ -466,9 +506,11 @@ const editExtractors = new Map<string, EditDeltaExtractor>()
 const editPathSent = new Set<string>()
 const editStreamDiagnostics = new Map<string, EditStreamDiagnostics>()
 
-// Auto-summarize 阈值: 不再用百分比，改为绝对 buffer 模式 (对齐 Claude Code):
+// Auto-summarize threshold: no longer use percentage, change to absolute buffer mode (aligned with Claude Code):
+
 //   threshold = (contextTokenLimit - 20K outputReserve) - 13K buffer
-// 效果: 200K 模型 ~83.5% 触发, 1M 模型 ~96.7% 触发
+// Effect: 200K model ~83.5% proc, 1M model ~96.7% proc
+
 
 function flushPendingAssistantPrefix(params: {
   roundAssistantBlocks: LLMContentBlock[]
@@ -495,20 +537,32 @@ function flushPendingAssistantPrefix(params: {
 }
 
 /**
- * 在 Agent Run 流内执行 inline auto-summarize。
+ * Execute inline auto-summarize within the Agent Run flow.
+
  *
- * 对应客户端分析中的链路①：服务端在 BiDi 流中自主决定 summarize，
- * 客户端通过 summaryStarted/summaryCompleted 消息被动响应。
+ * Corresponding to link ① in client analysis: The server decides independently to summarize in the BiDi stream.
+
+ * The client responds passively with summaryStarted/summaryCompleted messages.
+
  *
- * 流程：
- * 1. yield summaryStarted — 通知客户端开始 summarize
- * 2. 根据当前 allBlobIds 规划 compaction（planCompaction）
- * 3. 调用 LLM 生成摘要文本
- * 4. 生成 compaction artifacts（summary blob + archive）
- * 5. 通过 kv 消息发送新 blob 到客户端
- * 6. yield checkpoint — 回写 compacted ConversationState
- * 7. yield summaryCompleted — 通知客户端 summarize 完成
- * 8. 返回 compacted 状态供后续 round 继续使用
+ * Process:
+
+ * 1. yield summaryStarted — Notify the client to start summarizing
+
+ * 2. Plan compaction (planCompaction) based on the current allBlobIds
+
+ * 3. Call LLM to generate summary text
+
+ * 4. Generate compaction artifacts (summary blob + archive)
+
+ * 5. Send new blob to client via kv message
+
+ * 6. yield checkpoint — write back compacted ConversationState
+
+ * 7. yield summaryCompleted — Notify the client that summary is completed
+
+ * 8. Return to the compacted state for subsequent rounds to continue using.
+
  */
 async function* performInlineAutoSummarize(params: {
   parsed: ParsedRunRequest
@@ -639,7 +693,8 @@ async function* performInlineAutoSummarize(params: {
 
   yield summaryCompleted('Chat context summarized.')
 
-  // 重建 compacted 后的 messages 数组供后续 round 使用
+  // Rebuild the compacted messages array for subsequent round use
+
   const newMessages: LLMMessage[] = []
   for (const blobId of artifacts.nextRootBlobIds) {
     const blobData = getCachedBlob(blobId)
@@ -713,9 +768,12 @@ export async function* handleConversationRun(
     .reverse()
     .map(turnBlobId => readTurnBaseline(turnBlobId)?.dynamicToolCount)
     .find(count => count !== undefined)
-  // 官方 dynamicToolProfile 缺省 all-static；显式 capability、meta-MCP 或同一
-  // 会话已经启用过 dynamic profile 时继续 final。后两者覆盖不带 context 的
-  // background-completion/resume 请求，避免工具集在相邻轮间来回抖动。
+  // Official dynamicToolProfile defaults to all-static; explicit capability, meta-MCP or the same
+
+  // Continue final if the session already has dynamic profile enabled. The latter two cover those without context
+
+  // background-completion/resume request to avoid toolset jittering back and forth between adjacent rounds.
+
   const clientSupportsDynamicProfile = shouldEnableBuiltinDynamicProfile({
     clientSupportsDynamicTools: parsed.clientSupportsDynamicTools,
     mcpMetaToolEnabled: parsed.mcpMetaTool?.enabled === true,
@@ -754,8 +812,10 @@ export async function* handleConversationRun(
     disabledToolsForRun.add('CallDynamicTool')
   }
 
-  // 旧 Cursor++ turn 没写 field 5；已有历史时把 undefined 视作 rollout 前的 0，
-  // 只在首个 dynamic turn 提醒一次，随后 checkpoint 会持久化真实计数。
+  // The old Cursor++ turn did not write field 5; when it has history, undefined is regarded as 0 before rollout.
+
+  // It is only reminded once in the first dynamic turn, and subsequent checkpoints will persist the real count.
+
   const effectivePreviousDynamicToolCount = previousDynamicToolCount
     ?? (parsed.historyTurnBlobIds.length > 0 ? 0 : undefined)
   parsed.dynamicToolTransitionReminder = !parsed.isBackgroundTaskCompletion
@@ -777,7 +837,8 @@ export async function* handleConversationRun(
   const [systemMessage, preambleUserMessage, currentUserMessage] = buildMessages(parsed, route.promptProfile)
   const systemContent = typeof systemMessage.content === 'string' ? systemMessage.content : ''
   const preambleUserContent = typeof preambleUserMessage.content === 'string' ? preambleUserMessage.content : ''
-  // currentUserMessage.content 可能是 string 或 LLMContentBlock[]（当含图片时）
+  // currentUserMessage.content may be string or LLMContentBlock[] (when containing images)
+
   const currentUserContentRaw = currentUserMessage.content
   const currentUserText = typeof currentUserContentRaw === 'string'
     ? currentUserContentRaw
@@ -808,8 +869,10 @@ export async function* handleConversationRun(
     hasTerminalSection: systemContent.includes('<terminal_files_information>'),
   }, '[AGENT] built prompt')
 
-  // 后台 job 注册表需要 env.terminalsFolder 构造后台 shell 的终端文件路径
-  // ({terminalsFolder}/{shellId}.txt)。在 run 起始把它挂到 session,供 AwaitShell 分流时取用。
+  // The background job registry requires env.terminalsFolder to construct the terminal file path of the background shell.
+
+  // ({terminalsFolder}/{shellId}.txt). At the beginning of the run, hang it in the session for use by AwaitShell when offloading.
+
   if (session && parsed.env.terminalsFolder)
     session.terminalsFolder = parsed.env.terminalsFolder
 
@@ -820,13 +883,19 @@ export async function* handleConversationRun(
     readPaths: new Set(parsed.readPaths),
   }
 
-  // MCP 模式判定 —— 每轮一条,用来回答"这次会话到底走的哪条路"。
-  // 没有它,"客户端没开 meta 模式"和"我们把工具弄丢了"在日志上长得一样。
+  // MCP mode determination - one per round, used to answer "Which path did this session take?"
+
+  // Without it, "The client doesn't have meta mode enabled" and "We lost the tool" would look the same in the logs.
+
   //
-  // 内置工具侧同理: profile 一开,那批工具就从 LLM 可见表移进 cursor namespace,
-  // 现象与"工具被弄丢"完全一致。故把分区结果与触发来源一并打出 ——
-  // profileTrigger 三条路径行为不同(capability 来自 3.17 客户端字段、
-  // mcp_meta 跟随 MCP 开关、previous_turn 是跨轮防抖),出问题要先分清是哪条。
+  // The same goes for the built-in tools: as soon as the profile is opened, the batch of tools are moved from the LLM visible table into the cursor namespace.
+
+  // The phenomenon is exactly the same as "the tool is lost". Therefore, the partition result and the trigger source are printed together——
+
+  // profileTrigger three paths behave differently (capability comes from 3.17 client field,
+
+  // mcp_meta follows the MCP switch, previous_turn is cross-wheel anti-shake), if there is a problem, you must first identify which one it is.
+
   logger.info({
     conversationId: parsed.conversationId,
     mcpMode: parsed.mcpMetaTool?.enabled ? 'dynamic_namespace' : 'legacy_flat',
@@ -836,7 +905,8 @@ export async function* handleConversationRun(
     })) ?? [],
     routingTableSize: parsed.mcpTools.length,
     supportsMcpAuth: parsed.supportsMcpAuth === true,
-    // ── 内置工具 dynamic profile (cursor namespace) ──
+    // ── Built-in tool dynamic profile (cursor namespace) ──
+
     builtinDynamicProfile: clientSupportsDynamicProfile,
     profileTrigger: !clientSupportsDynamicProfile
       ? 'off'
@@ -845,8 +915,10 @@ export async function* handleConversationRun(
           : parsed.mcpMetaTool?.enabled
             ? 'mcp_meta'
             : 'previous_turn',
-    // staticToolCount 是模型直接可见的内置工具数;骤降说明分区把不该动的工具
-    // (Shell / Read / Edit 等)划进了 dynamic,而那类故障没有其它痕迹。
+    // staticToolCount is the number of built-in tools that are directly visible to the model; the sudden drop indicates that the partition has allocated tools that should not be moved
+
+    // (Shell / Read / Edit, etc.) is entered as dynamic, and there are no other traces of that type of failure.
+
     staticToolCount: cursorPartition.staticTools.length,
     dynamicToolCount: parsed.dynamicToolCount,
     cursorDynamicTools: parsed.cursorDynamicTools.map(t => t.tool),
@@ -860,8 +932,10 @@ export async function* handleConversationRun(
   let turnBlobIds = [...parsed.historyTurnBlobIds]
   let messages: LLMMessage[] = []
   let currentSummaryArchiveIds = [...parsed.historySummaryArchiveIds]
-  // 连续失败熔断 (对齐 Claude Code MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES=3)
-  // 不再用 autoSummarizePerformed 一次性限制——每轮都可重复触发,直至连续失败 3 次停止
+  // Continuous failure circuit breaker (aligned with Claude Code MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES=3)
+
+  // The one-time limit of autoSummarizePerformed is no longer used - it can be triggered repeatedly every round until it fails 3 times in a row.
+
   let autoCompactConsecutiveFailures = 0
   const MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3
   const syntheticUserMessageId = parsed.isBackgroundTaskCompletion
@@ -972,8 +1046,10 @@ export async function* handleConversationRun(
   let stepCounter = 0
 
   for (let round = 0; ; round++) {
-    // 轮次边界的中断检查 —— 上一轮工具刚跑完时客户端可能已经中断,
-    // 此处拦下可避免白发一次 LLM 请求
+    // Interruption check at round boundaries - the client may have been interrupted just after the last round of tool running.
+
+    // Blocking here can avoid wasting an LLM request.
+
     if (session && isSessionCancelled(session)) {
       logger.info({
         conversationId: parsed.conversationId,
@@ -990,13 +1066,19 @@ export async function* handleConversationRun(
     let currentText = ''
 
     try {
-      // dynamic namespace 模式 (Cursor 3.15.6): MCP 工具**不进** LLM 可见工具表,
-      // 改由 GetDynamicTools 按需发现。parsed.mcpTools 仍保持全量 —— 它是**路由表**,
-      // CallDynamicTool 要靠它把 namespace + toolName 映射成 McpArgs。
+      // dynamic namespace mode (Cursor 3.15.6): MCP tools **not entered** LLM visible tool list,
+
+      // Discovered on demand by GetDynamicTools instead. parsed.mcpTools remains full - it is the routing table,
+
+      // CallDynamicTool relies on it to map namespace + toolName to McpArgs.
+
       //
-      // 这两张表此前是同一张,legacy 模式下恰好重合所以没暴露问题;meta 模式下
-      // 客户端只发 slim 名单(仅 toolName,无 inputSchema),摊平下发等于给 LLM
-      // 一堆没有参数说明的工具。见 analysis/mcp-dynamic-tools.md。
+      // These two tables were the same before. They happened to overlap in legacy mode so no problem was exposed; in meta mode
+
+      // The client only sends the slim list (only toolName, no inputSchema), and the flat distribution is equal to LLM
+
+      // A bunch of tools without parameter descriptions. See analysis/mcp-dynamic-tools.md.
+
       const llmVisibleMcpTools = parsed.mcpMetaTool?.enabled ? [] : parsed.mcpTools
       const preparedRequest = route.prepareStreamRequest(messages, llmVisibleMcpTools, undefined, parsed.mode, {
         thinking: parsed.clientThinking,
@@ -1013,8 +1095,10 @@ export async function* handleConversationRun(
           preambleUserContent,
           requestMessages: preparedRequest.request.messages,
           requestTools: preparedRequest.request.tools ?? [],
-          // 路由表(全量)而非 LLM 可见表 —— legacy 模式下要靠它把扁平
-          // requestTools 里的 MCP 工具认出来
+          // Routing table (full amount) instead of LLM visible table - it is relied on to flatten in legacy mode
+
+          // The MCP tool in requestTools is recognized
+
           mcpToolNames: new Set(parsed.mcpTools.map(t => t.name)),
         })
       }
@@ -1027,7 +1111,8 @@ export async function* handleConversationRun(
         toolCatalogVariant: route.toolCatalog.variant,
         builtinsCount: route.toolCatalog.listBuiltins().length,
         runtimeToolsCount: preparedRequest.request.tools?.length ?? 0,
-        // 路由表规模 vs 实际下发给 LLM 的规模 — meta 模式下后者恒为 0
+        // Routing table size vs. the actual size delivered to LLM—the latter is always 0 in meta mode
+
         mcpToolsCount: parsed.mcpTools.length,
         mcpToolNames: parsed.mcpTools.map(t => t.name),
         mcpMetaToolEnabled: parsed.mcpMetaTool?.enabled === true,
@@ -1042,7 +1127,8 @@ export async function* handleConversationRun(
             currentThinking += event.text
             break
           case 'thinking_done':
-            // 即使 currentThinking 为空也要保存 — DeepSeek 要求空 reasoning_content 原样回传
+            // Save currentThinking even if it is empty — DeepSeek requires empty reasoning_content to be returned as is
+
             roundAssistantBlocks.push({ type: 'thinking', text: currentThinking, signature: event.signature, sourceModel: `${route.promptProfile.provider}:${route.model}` })
             currentThinking = ''
             break
@@ -1111,7 +1197,8 @@ export async function* handleConversationRun(
             const streamDiag = editStreamDiagnostics.get(event.id)
             const current = inflightToolCalls.get(event.id)
             if (current) {
-              // 权威参数: done 事件携带的完整 arguments > delta 累积
+              // Authoritative parameters: complete arguments carried by done event > delta accumulation
+
               const rawArgs = event.arguments ?? current.input ?? ''
               let input: Record<string, unknown> = {}
               try { input = JSON.parse(rawArgs) } catch {}
@@ -1152,8 +1239,10 @@ export async function* handleConversationRun(
               currentText,
             }))
             Object.assign(usageTotals, addUsage(usageTotals, event.usage))
-            // 模型上报的是这一轮的真实占用, 有就以它为准 —— 之前的估算偏高时也由它拉回来。
-            // 有的中转不回传 usage (全是 0), 那就保留已有的估算。
+            // What the model reports is the actual occupancy in this round, and it should be used as the standard - it will also be used to pull back the previous estimate when it is too high.
+
+            // Some transfers do not return usage (all 0), so keep the existing estimate.
+
             if (event.usage.inputTokens > 0)
               usedTokensEstimate = estimateContextTokens(event.usage)
             break
@@ -1164,19 +1253,26 @@ export async function* handleConversationRun(
       })
 
       for await (const frame of translatedFrames) {
-        // LLM 流是一轮里最长的一段停留,中断多半落在这里。逐帧检查把中断
-        // 粒度收敛到单个事件 (thinking_delta 级,毫秒量级)。抛出后由下方
-        // catch 的 isAgentRunAbortedError 分支干净收尾,半截的
-        // roundAssistantBlocks 一并丢弃,不污染历史。
+        // The LLM flow is the longest stop in a round, and most interruptions occur here. Check frame by frame for interrupts
+
+        // The granularity converges to a single event (thinking_delta level, millisecond level). thrown from below
+
+        // The isAgentRunAbortedError branch of catch is cleanly ended and half-cut
+
+        // roundAssistantBlocks are discarded together without polluting the history.
+
         if (session)
           throwIfSessionCancelled(session)
         yield frame
       }
     }
     catch (e) {
-      // 客户端主动中断不是错误 —— 必须先于 makeProviderError 拦下,
-      // 否则会被包成 ErrorDetails,在客户端渲染出一条 retry banner:
-      // 用户只是发了新消息抢占当前生成,却看到"上一条失败了"。
+      // The client's active interruption is not an error - it must be stopped before makeProviderError,
+
+      // Otherwise, it will be wrapped into ErrorDetails and a retry banner will be rendered on the client:
+
+      // The user just sent a new message to preempt the current generation, but saw "the previous message failed".
+
       if (isAgentRunAbortedError(e)) {
         logger.info({
           conversationId: parsed.conversationId,
@@ -1186,14 +1282,21 @@ export async function* handleConversationRun(
         return
       }
 
-      // 关键: 不再往对话流 yield textDelta('[BYOK Error] ...') —— 那会让错误文本
-      // 伪装成 assistant 的"正常回复", 同时被写进 roundAssistantBlocks 污染历史,
-      // 下一轮 LLM 会看到自己刚刚回复了 [BYOK Error] 导致状态错乱。
+      // Key: no longer yield textDelta('[BYOK Error] ...') into the conversation flow - that will make the error text
+
+      // Disguised as the assistant's "normal reply", it is also written into the roundAssistantBlocks pollution history.
+
+      // In the next round, LLM will see that it has just replied [BYOK Error], resulting in a state of confusion.
+
       //
-      // 现在直接抛 ConnectError, 让 AgentService.runSSE 的顶层 catch 把 error
-      // 序列化到 SSE trailer。客户端 @connectrpc 解包 aiserver.v1.ErrorDetails
-      // 后, composer.maybeThrowErrorAndRetry 会写入 ComposerData.submitErrorDetails,
-      // Glass Composer 的 Lzv 组件渲染成 input 正上方的 retry banner。
+      // Now throw ConnectError directly and let the top-level catch of AgentService.runSSE handle the error
+
+      // serialized to SSE trailer。 Client @connectrpc unpacking aiserver.v1.ErrorDetails
+
+      // Afterwards, composer.maybeThrowErrorAndRetry will write ComposerData.submitErrorDetails,
+
+      // Glass Composer's Lzv component renders into a retry banner directly above the input.
+
       logger.error({ error: (e as Error).message, stack: (e as Error).stack }, '[LLM] stream error')
       clearDraftCheckpoint(parsed.conversationId).catch(() => {})
       throw makeProviderError(e, {
@@ -1227,13 +1330,17 @@ export async function* handleConversationRun(
       const roundImageBlocks: LLMContentBlock[] = []
       const messageCountBeforeTools = messages.length
 
-      // ── Phase 1: 批量发送 Task tool 的 started + exec（不等待结果） ──
+      // ── Phase 1: Send started + exec of Task tool in batches (without waiting for the result) ──
+
       const taskLaunches: TaskLaunchContext[] = []
       const nonTaskCalls: typeof pendingToolCalls = []
       for (const tc of pendingToolCalls) {
-        // dynamic profile 下 Task 落在 cursor namespace,LLM 侧名字是
-        // CallDynamicTool,真实身份藏在 arguments 里。按 tc.name 分流会让
-        // Task 掉进 Phase 2 串行路径,丢掉并发启动与 subagent 模型解析。
+        // Task under dynamic profile falls in the cursor namespace, and the LLM side name is
+
+        // CallDynamicTool, the real identity is hidden in arguments. Offloading by tc.name will make
+
+        // Task falls into the Phase 2 serial path, losing concurrent startup and subagent model parsing.
+
         const executionToolName = resolveExecutionToolName(tc.name, tc.input, parsed.cursorDynamicTools)
         if ((executionToolName === 'Task' || executionToolName === 'Subagent') && session) {
           const ctx = yield* launchTaskTool({
@@ -1257,7 +1364,8 @@ export async function* handleConversationRun(
       if (taskLaunches.length > 1)
         logger.info({ count: taskLaunches.length, callIds: taskLaunches.map(t => t.tc.callId) }, '[AGENT] task tools launched concurrently')
 
-      // ── Phase 2: 串行执行非 Task 工具（edit, shell, glob 等） ──
+      // ── Phase 2: Serial execution of non-Task tools (edit, shell, glob, etc.) ──
+
       for (const tc of nonTaskCalls) {
         const toolFrames = runToolCall({
           toolCall: tc,
@@ -1273,12 +1381,15 @@ export async function* handleConversationRun(
           allocateInteractionId: () => interactionIdCounter++,
           imageCollector: roundImageBlocks,
           readContext,
-          // GetDynamicTools 需要据此决定取哪些 server、是否补 mcp_auth
+          // GetDynamicTools needs to decide which server to retrieve and whether to add mcp_auth accordingly.
+
           mcpMetaTool: parsed.mcpMetaTool,
           supportsMcpAuth: parsed.supportsMcpAuth,
           cursorDynamicTools: parsed.cursorDynamicTools,
-          // 官方 agent-exec 的 projectDir 即 env.projectFolder (~/.cursor/projects/<slug>);缺失时不溢写,
-          // 不回退到 workspacePaths[0] (会在用户仓库里建出 agent-tools/)
+          // The projectDir of the official agent-exec is env.projectFolder (~/.cursor/projects/<slug>); it will not overwrite when missing.
+
+          // Do not fall back to workspacePaths[0] (agent-tools/ will be created in the user repository)
+
           projectDir: parsed.env.projectFolder,
           osVersion: parsed.env.osVersion,
         })
@@ -1292,7 +1403,8 @@ export async function* handleConversationRun(
         }
       }
 
-      // ── Phase 3: 并发等待所有 Task 结果 ──
+      // ── Phase 3: Wait for all Task results concurrently ──
+
       if (taskLaunches.length > 0 && session) {
         const resultPromises = taskLaunches.map(ctx =>
           awaitExecResultAndClose(session, ctx.execMessageId),
@@ -1309,8 +1421,10 @@ export async function* handleConversationRun(
         }
       }
 
-      // SwitchMode 成功后立即切换 mode,让下一轮 LLM 用新工具集
-      // (例如 Agent→Plan 切换后 CreatePlan 工具才会出现在列表里)
+      // SwitchMode immediately switches mode after success, allowing the next round of LLM to use the new tool set
+
+      // (For example, the CreatePlan tool will appear in the list only after Agent→Plan is switched)
+
       for (const tr of roundContext.pendingToolResults) {
         if (!tr.isError && tr.content.includes('toModeId')) {
           try {
@@ -1353,8 +1467,10 @@ export async function* handleConversationRun(
         blobIds,
       ))
 
-      // 模型上报的用量不含这一轮新进来的工具结果, 叠加上去 (assistant 那条已经算在上报的输出里)。
-      // 只和全部消息的估算取较大者是不够的: 后者不含工具定义, 往往更小, 等于没加。
+      // The usage reported by the model does not include the new tool results in this round and is superimposed (the assistant one is already included in the reported output).
+
+      // It is not enough to take the larger estimate of all messages: the latter does not contain tool definitions and is often smaller, which is equal to no addition.
+
       const toolResults = messages.slice(messageCountBeforeTools).filter(message => message.role !== 'assistant')
       usedTokensEstimate = Math.max(usedTokensEstimate + estimateMessagesTokens(toolResults), estimateMessagesTokens(messages))
 
@@ -1381,10 +1497,14 @@ export async function* handleConversationRun(
         breakdownCategories,
       })
 
-      // 链路①: 服务端 Agent Run 内自动 summarize
-      // 每轮都检查——超阈值就触发 compaction,可重复触发,连续失败 3 次才熔断
-      // (对齐 Claude Code autoCompactIfNeeded 的 consecutiveFailures 熔断机制)
-      // 输出预留按模型实际的 maxOutputTokens 算: 它会原样作为 max_tokens 发给 provider
+      // Link ①: Automatic summary in server Agent Run
+
+      // Check every round - compaction will be triggered if the threshold is exceeded, it can be triggered repeatedly, and it will be blown after 3 consecutive failures.
+
+      // (Align Claude Code autoCompactIfNeeded's consecutiveFailures circuit breaker mechanism)
+
+      // The output reservation is calculated based on the actual maxOutputTokens of the model: it will be sent to the provider as max_tokens as is
+
       const autoCompactThreshold = getAutoCompactThreshold(contextTokenLimit, route.maxOutputTokens)
       if (autoCompactConsecutiveFailures < MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES
         && usedTokensEstimate >= autoCompactThreshold) {
@@ -1409,16 +1529,18 @@ export async function* handleConversationRun(
         })
 
         if (compactionResult) {
-          // 用 compacted 后的状态替换当前状态，继续后续 round
+          // Replace the current state with the compacted state and continue the subsequent round
+
           messages = compactionResult.newMessages
           parsed.historyBlobIds = compactionResult.newBlobIds
           currentSummaryArchiveIds = compactionResult.newSummaryArchiveIds
           usedTokensEstimate = compactionResult.newUsedTokens
-          // 重置 blob 追踪：compaction 后 blobIds 都已合并到 parsed.historyBlobIds
+          // Reset blob tracking: blobIds are merged into parsed.historyBlobIds after compaction
+
           blobIds = []
           blobCounter = 0
           nextBlobbedMessageIndex = messages.length
-          autoCompactConsecutiveFailures = 0 // 成功后重置
+          autoCompactConsecutiveFailures = 0 // Reset after success
 
           logger.info({
             conversationId: parsed.conversationId,
@@ -1446,10 +1568,14 @@ export async function* handleConversationRun(
         return
       }
 
-      // Tool call 抛错 (非用户 abort) —— 同样改为 throw ConnectError, 不再伪装
-      // 成正常消息写入对话流。当前 round 的 roundAssistantBlocks 里可能含有
-      // 半构造的 tool_use block, 我们让它和 error 一起丢弃, 保证客户端点 retry
-      // 后从干净状态重发最后一条 human bubble。
+      // Tool call throws an error (non-user abort) - also changed to throw ConnectError, no longer disguised
+
+      // Write a normal message into the conversation flow. The roundAssistantBlocks of the current round may contain
+
+      // Semi-constructed tool_use block, we let it be discarded together with the error to ensure that the client endpoint retry
+
+      // Then resend the last human bubble from a clean state.
+
       logger.error({ error: (e as Error).message, stack: (e as Error).stack }, '[AGENT] tool call processing error')
       clearDraftCheckpoint(parsed.conversationId).catch(() => {})
       throw makeToolError(e)
@@ -1489,9 +1615,13 @@ export async function* handleConversationRun(
     breakdownCategories,
   })
 
-  // SSE transport 在 response stream 结束后立即关闭底层 WritableIterable,
-  // 而客户端 ControlledKvManager 异步处理 setBlobArgs (setBlob + write setBlobResult)
-  // 可能还没完成, 导致 "WritableIterable already closed" 错误。
-  // 尾部 heartbeat 延长 stream 存活时间, 让客户端处理完最后一批 blob ACK。
+  // The SSE transport closes the underlying WritableIterable immediately after the response stream ends,
+
+  // The client ControlledKvManager processes setBlobArgs (setBlob + write setBlobResult) asynchronously
+
+  // It may not be completed yet, resulting in a "WritableIterable already closed" error.
+
+  // The tail heartbeat extends the stream survival time to allow the client to process the last batch of blob ACKs.
+
   yield heartbeat()
 }

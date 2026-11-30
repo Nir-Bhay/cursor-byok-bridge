@@ -36,7 +36,8 @@ export async function status() {
   if (existsSync(paths.workbenchJs)) {
     const wb = readFileSync(paths.workbenchJs, 'utf-8');
     const injected = isInjectPatched(wb);
-    // 已注入但修订号过旧 = 旧版 ccursor 安装的 hook, 缺少新行为 (如 glass renderer 层路由), 需 update
+    // Injected but the revision number is too old = hook installed by the old version of ccursor, lacking new behaviors (such as glass renderer layer routing), needs to be updated
+
     console.log(!injected ? fail('Renderer hook not injected (desktop)')
       : isInjectCurrent(wb) ? ok('Renderer hook injected (desktop)')
         : fail('Renderer hook outdated (desktop) — run "ccursor update"'));
@@ -48,7 +49,8 @@ export async function status() {
   if (existsSync(paths.glassJs)) {
     const gl = readFileSync(paths.glassJs, 'utf-8');
     const injected = isInjectPatched(gl);
-    // 已注入但修订号过旧 = 旧版 ccursor 安装的 hook, 缺少新行为 (如 glass renderer 层路由), 需 update
+    // Injected but the revision number is too old = hook installed by the old version of ccursor, lacking new behaviors (such as glass renderer layer routing), needs to be updated
+
     console.log(!injected ? fail('Renderer hook not injected (glass)')
       : isInjectCurrent(gl) ? ok('Renderer hook injected (glass)')
         : fail('Renderer hook outdated (glass) — run "ccursor update"'));
@@ -116,7 +118,8 @@ export async function status() {
     console.log(na('Cursor 3.9 singleton BYOK router/proxy patch not required'));
   }
 
-  // ~/.ccursor 资源
+  // ~/.ccursor resources
+
   console.log('');
   const routesPath = join(CCURSOR_DIR, ROUTES_FILE_NAME);
   const providersPath = join(CCURSOR_DIR, PROVIDERS_FILE_NAME);

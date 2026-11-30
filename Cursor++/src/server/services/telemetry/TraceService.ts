@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.TraceService — 分布式追踪上报
+ * aiserver.v1.TraceService — distributed tracing reporting
+
  *
- * 1 方法:
- *   - SubmitSpans (unary) — 提交 OpenTelemetry spans
+ * 1 method:
+
+ *   - SubmitSpans (unary) — Submit OpenTelemetry spans
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

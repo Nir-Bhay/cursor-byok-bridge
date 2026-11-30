@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * 对 installer 的 src/*.js 进行 js-confuser 混淆保护
- * 输出到 dist/
+ * Perform js-confuser confusion protection on src/*.js of installer
+
+ * Output to dist/
+
  */
 import { readdirSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
 import { join, dirname } from 'path';

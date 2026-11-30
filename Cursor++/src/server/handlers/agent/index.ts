@@ -1,5 +1,6 @@
 /**
- * Agent Handler 模块入口
+ * Agent Handler module entry
+
  */
 export { parseRunRequest, buildMessages } from './protocol';
 export { encodeBlob, decodeBlob, buildSystemPromptBlob, buildUserMessageBlob } from './blob';

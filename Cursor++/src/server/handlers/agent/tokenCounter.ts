@@ -1,8 +1,11 @@
 /**
- * Token 计数工具 — 基于 gpt-tokenizer (o200k_base)
+ * Token counting tool — based on gpt-tokenizer (o200k_base)
+
  *
- * 用于 Context Window breakdown 估算。跨 provider 误差 ~10-15%，
- * 足以驱动 UI 进度条显示。不用于计费。
+ * Used for Context Window breakdown estimation. Cross-provider error ~10-15%,
+
+ * Enough to drive the UI progress bar display. Not used for billing.
+
  */
 import { encode } from 'gpt-tokenizer/encoding/o200k_base'
 

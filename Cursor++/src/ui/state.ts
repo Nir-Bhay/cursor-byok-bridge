@@ -1,8 +1,11 @@
 /**
- * 共享应用状态 — 单一数据源
+ * Shared application state—single source of truth
+
  *
- * 所有 UI（状态栏、侧边栏面板）从此处读取状态。
- * 状态变化时通过 EventEmitter 通知所有消费方。
+ * All UI (status bar, sidebar panels) read status from here.
+
+ * Notify all consumers through EventEmitter when the state changes.
+
  */
 import type { ByokMode, ProviderEntry } from '../server/data/defaults'
 import * as net from 'node:net'
@@ -50,7 +53,8 @@ let current: AppState = {
   logFilePath: '',
 }
 
-/** 文件日志状态由 extension.ts 注入 (globalState + 实际写入 stream) */
+/** File log state is injected by extension.ts (globalState + actual writing to stream) */
+
 export function setFileLogState(enabled: boolean, path: string): void {
   current = { ...current, fileLogEnabled: enabled, logFilePath: path }
   emitter.fire(current)
@@ -97,13 +101,17 @@ export async function probeByokServer(host: string, port: number): Promise<Serve
     const data = await response.json().catch(() => null) as any
     if (response.ok && data?.ok === true && data?.mode === 'byok')
       return { kind: 'byok' }
-    // HTTP 响应了但不是 BYOK server — 真正被占用
+    // HTTP responded but not BYOK server — actually occupied
+
     return { kind: 'occupied', reason: `unexpected /health response: HTTP ${response.status}` }
   }
   catch {
-    // TCP reachable 但 HTTP fetch 失败 (connection reset, timeout, non-HTTP service)
-    // 不判定为 occupied — 可能是 Windows 网络栈假阳性或 always-local patch 干扰。
-    // 让 Fastify listen 的 EADDRINUSE 做最终仲裁。
+    // TCP reachable but HTTP fetch failed (connection reset, timeout, non-HTTP service)
+
+    // Not determined as occupied — possibly a false positive from the Windows network stack or interference from the always-local patch.
+
+    // Let Fastify listen's EADDRINUSE be the final arbiter.
+
     return { kind: 'offline' }
   }
   finally {

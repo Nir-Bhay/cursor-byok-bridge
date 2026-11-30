@@ -1,4 +1,5 @@
-/** 底部操作栏 */
+/** Bottom operation bar */
+
 export function Footer() {
   return (
     <div class="footer">

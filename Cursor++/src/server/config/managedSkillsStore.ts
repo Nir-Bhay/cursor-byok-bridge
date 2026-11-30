@@ -1,12 +1,18 @@
 /**
- * managed-skills.json — 官方 GetManagedSkills 的本地缓存
+ * managed-skills.json — Local cache of official GetManagedSkills
+
  *
- * 流程:
- *   1. 透传客户端请求到官方（URL 由客户端原始请求头决定）
- *   2. 成功 → 缓存响应到内存(10min) + 持久化到 ~/.ccursor/managed-skills.json
- *   3. 失败 → 从 ~/.ccursor/managed-skills.json 读取
+ * Process:
+
+ *   1. Transparently transmit the client request to the official website (the URL is determined by the client’s original request header)
+
+ *   2. Success → cache response to memory (10min) + persist to ~/.ccursor/managed-skills.json
+
+ *   3. Failure → Read from ~/.ccursor/managed-skills.json
+
  *
- * 目的: 离线时仍能注入 skills（如 canvas/review 等），保持功能可用。
+ * Purpose: Skills (such as canvas/review, etc.) can still be injected when offline to keep functions available.
+
  */
 import { logger } from '../logger'
 import { readJsonOrNull, writeJsonAtomic } from './atomic'

@@ -1,5 +1,6 @@
 /**
- * LLM Provider 模块入口
+ * LLM Provider module entry
+
  */
 export type { LLMProvider, LLMStreamRequest, LLMStreamEvent, LLMMessage, LLMTool, LLMContentBlock, LLMUsage } from './types';
 export type { ProviderRuntime, PreparedProviderConversation } from './providerRuntime';

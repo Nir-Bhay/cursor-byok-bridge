@@ -5,7 +5,8 @@ const { join } = require("path");
 const production = process.argv.includes("--production");
 const watch = process.argv.includes("--watch");
 
-// HUB_URL —— 字符串在 js-confuser 的 StringConcealing 下不可见
+// HUB_URL - String is not visible under StringConcealing of js-confuser
+
 const HUB_URL = "https://ccursor.cometix.dev";
 
 function copyRuntimeAssets() {

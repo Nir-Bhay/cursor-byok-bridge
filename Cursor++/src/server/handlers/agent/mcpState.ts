@@ -1,22 +1,36 @@
 /**
- * mcpState exec 通道 — MCP 工具完整 schema 的唯一来源
+ * mcpState exec channel — the only source of complete schema for MCP tools
+
  *
- * 背景 (实测 Cursor 3.15.6, 见 analysis/mcp-dynamic-tools.md):
- *   meta-tool 模式下客户端在 requestContext.mcpMetaToolOptions.mcpDescriptors
- *   里只发 slim 名单 —— 每个工具**只有 toolName**,没有 description / inputSchema。
- *   实测把 descriptor 的 description 填满也不会进 prompt,服务端只取 toolName。
+ * Background (measured on Cursor 3.15.6, see analysis/mcp-dynamic-tools.md):
+
+ *   In meta-tool mode, the client uses requestContext.mcpMetaToolOptions.mcpDescriptors
+
+ *   Only the slim list is sent here - each tool has only toolName and no description / inputSchema.
+
+ *   According to actual testing, even if the description of the descriptor is filled in, there will be no prompt. The server only takes the toolName.
+
  *
- *   所以完整 schema 只有一条路: 经 execServerMessage.mcpStateExecArgs 向客户端要,
- *   客户端回 mcpStateExecResult → McpStateSuccess { servers: McpStateServer[] },
- *   其中 McpStateServer.tools 是 McpToolDefinition[],带 description +
+ *   So there is only one way to complete the schema: ask the client via execServerMessage.mcpStateExecArgs,
+
+ *   The client returns mcpStateExecResult → McpStateSuccess { servers: McpStateServer[] },
+
+ *   Where McpStateServer.tools is McpToolDefinition[], with description +
+
  *   input_schema / input_schema_json。
  *
- * 官方行为(实测,1:1 复刻):
- *   - server_identifiers 随查询模式变化:
- *       带 namespace 的查询       → ["user-ida-pro-mcp"] (包括 namespace+pattern)
- *       跨 namespace search/catalog → []                   (空数组 = 要全部)
- *   - **不做缓存**: 同一轮里 4 次 GetDynamicTools 查询实打实发了 4 次 mcpStateExecArgs。
- *     这里照此复刻,不加 session 级缓存,以免与官方行为产生偏离。
+ * Official behavior (actual test, 1:1 replica):
+
+ *   - server_identifiers changes with query mode:
+
+ *       Query with namespace → ["user-ida-pro-mcp"] (includes namespace+pattern)
+
+ *       Cross namespace search/catalog → [] (empty array = want all)
+
+ *   - **No caching**: In the same round, 4 GetDynamicTools queries actually sent mcpStateExecArgs 4 times.
+
+ *     This is reproduced here without adding session-level caching to avoid deviating from official behavior.
+
  */
 import { logger } from '../../logger';
 import type { AgentServerMessage } from '../../gen/agent_v1_pb';
@@ -24,16 +38,21 @@ import type { AgentSession } from './session';
 import { execMessage } from './stream';
 import { waitForExecClientMessageWithHeartbeat } from './wait';
 
-/** 取 MCP state 的等待上限 — 客户端需向各 MCP server 查询,放宽于 blob 取回 */
+/** The upper limit of waiting time for retrieving MCP state - the client needs to query each MCP server, and it is relaxed for blob retrieval. */
+
 const MCP_STATE_TIMEOUT_MS = 30_000;
 
-/** 单个 MCP 工具的完整定义 (来自 McpToolDefinition) */
+/** Complete definition of a single MCP tool (from McpToolDefinition) */
+
 export interface McpStateToolDefinition {
-    /** 客户端侧完整工具名,如 user-ida-pro-mcp-decompile */
+    /** Complete tool name on the client side, such as user-ida-pro-mcp-decompile */
+
     name: string;
-    /** MCP server 的展示名 */
+    /** Display name of MCP server */
+
     providerIdentifier: string;
-    /** MCP server 内部的工具名,如 decompile */
+    /** MCP server internal tool name, such as decompile */
+
     toolName: string;
     description: string;
     inputSchema: Record<string, unknown>;
@@ -42,16 +61,21 @@ export interface McpStateToolDefinition {
 export interface McpStateServerInfo {
     serverName: string;
     serverIdentifier: string;
-    /** 3.17.8 常见 connected/error/needsAuth;渲染层把 connected 归一为 ready。 */
+    /** 3.17.8 Common connected/error/needsAuth; the rendering layer normalizes connected to ready. */
+
     status: string;
     /**
-     * McpStateServer.error_message (field 8) — 3.17.8 新增。
+     * McpStateServer.error_message (field 8) — New in 3.17.8.
+
      *
-     * server 起不来时客户端在此说明原因。3.17.8 渲染为 namespaceError,
-     * 让模型区分"MCP server 自身故障"与"schema 没解析对"。
+     * When the server cannot get up, the client will explain the reason here. 3.17.8 Rendered as namespaceError,
+
+     * Let the model distinguish between "MCP server's own failure" and "schema not parsed".
+
      */
     errorMessage?: string;
-    /** McpStateServer.instructions 合并后的 namespace 使用说明。 */
+    /** McpStateServer.instructions Merged namespace usage instructions. */
+
     instructions?: string;
     tools: McpStateToolDefinition[];
 }
@@ -65,7 +89,8 @@ export interface McpRoutingEntry {
     serverIdentifier: string;
 }
 
-/** 将 discovery 的权威定义合入整轮共享的调用路由表。 */
+/** Incorporate the authoritative definition of discovery into the call routing table shared throughout the round. */
+
 export function mergeMcpStateIntoRoutingTable(
     routingTable: McpRoutingEntry[],
     servers: McpStateServerInfo[],
@@ -108,11 +133,15 @@ export function mergeMcpStateIntoRoutingTable(
 }
 
 /**
- * 归一 inputSchema。
+ * Normalize inputSchema.
+
  *
- * McpToolDefinition 同时有 input_schema (google.protobuf.Value) 和
- * input_schema_json (string) 两个字段,客户端可能只填其中之一 ——
- * 优先用 JSON 串(无 protobuf Value 包装,解析后即为原始 JSON Schema)。
+ * McpToolDefinition has both input_schema (google.protobuf.Value) and
+
+ * input_schema_json (string) Two fields, the client may only fill in one of them——
+
+ * Priority is given to using JSON strings (without protobuf Value packaging, the original JSON Schema will be obtained after parsing).
+
  */
 function normalizeInputSchema(tool: Record<string, unknown>): Record<string, unknown> {
     const raw = tool.inputSchemaJson;
@@ -129,17 +158,22 @@ function normalizeInputSchema(tool: Record<string, unknown>): Record<string, unk
     const value = tool.inputSchema;
     if (value && typeof value === 'object' && !Array.isArray(value))
         return value as Record<string, unknown>;
-    // 官方对无 schema 的工具也发 object 壳,保持一致避免 LLM 拒调
+    // Officially, object shells are also issued for tools without schema to maintain consistency and avoid LLM rejection.
+
     return { type: 'object', properties: {} };
 }
 
 /**
- * 向客户端索取 MCP server 的完整工具定义。
+ * Ask the client for the complete tool definition of the MCP server.
+
  *
- * 作为 async generator: yield 出去的是要发给客户端的帧与心跳,return 的才是结果。
- * 取不到时返回 null —— 调用方应把它渲染成 namespaceStatus 异常而非中断对话。
+ * As an async generator: what yields is the frame and heartbeat to be sent to the client, and what is returned is the result.
+
+ * Returns null if not available - the caller should render this as a namespaceStatus exception rather than interrupting the conversation.
+
  *
- * @param serverIdentifiers 为空数组表示"要全部" (search / catalog 模式)
+ * @param serverIdentifiers is an empty array indicating "want all" (search / catalog mode)
+
  */
 export async function* fetchMcpState(params: {
     session: AgentSession | null;
@@ -152,8 +186,10 @@ export async function* fetchMcpState(params: {
     }
 
     const execId = params.allocateExecId();
-    // 发出侧 —— 与下方 "<- mcpStateExecResult" 用 execId 配对,
-    // 空 serverIdentifiers 表示"要全部"(search / catalog 查询)
+    // Emitting side - paired with "<- mcpStateExecResult" below with execId,
+
+    // Empty serverIdentifiers means "want all" (search / catalog query)
+
     logger.info({
         execId,
         serverIdentifiers: params.serverIdentifiers,
@@ -207,7 +243,8 @@ export async function* fetchMcpState(params: {
         return {
             serverName: (s.serverName as string) ?? '',
             serverIdentifier: (s.serverIdentifier as string) ?? '',
-            // 3.17.8 客户端通常填 connected;渲染层统一转换为模型侧的 ready。
+            // 3.17.8 The client usually fills in connected; the rendering layer is uniformly converted to ready on the model side.
+
             status: (s.status as string) || 'ready',
             ...(typeof s.errorMessage === 'string' && s.errorMessage
                 ? { errorMessage: s.errorMessage }
@@ -233,9 +270,11 @@ export async function* fetchMcpState(params: {
             tools: s.tools.length,
             toolNames: s.tools.map(t => t.toolName),
             hasInstructions: !!s.instructions,
-            // schema 缺失是"查得到但调不动"的元凶,单独标出来
+            // Missing schema is the culprit of "can be found but cannot be adjusted", mark it separately
+
             withoutSchema: s.tools.filter(t => Object.keys(t.inputSchema).length === 0).length,
-            // 3.17.8 起客户端会说明 server 起不来的原因
+            // 3.17.8 The client will explain the reason why the server cannot be started.
+
             ...(s.errorMessage ? { errorMessage: s.errorMessage } : {}),
         })),
     }, '[MCP-STATE] <- mcpStateExecResult');

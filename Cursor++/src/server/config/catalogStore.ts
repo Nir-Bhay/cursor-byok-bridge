@@ -1,10 +1,14 @@
 /**
- * models-catalog.json —— 只读的上游模型清单快照 (安装器从 models.dev 抓取)
+ * models-catalog.json - a read-only snapshot of the upstream model catalog (the installer grabs it from models.dev)
+
  *
- * 用途: 面板"添加模型"时给出模糊搜索补全 + 默认值预填,
- *       特别是 contextTokenLimit 这种查官方文档才知道的数字。
+ * Purpose: Provide fuzzy search completion + default value prefill when panel "Add Model",
+
+ *       Especially contextTokenLimit, a number that can only be found out by checking the official documentation.
+
  *
- * 格式 (部分字段):
+ * Format (some fields):
+
  *   {
  *     [providerKey]: {
  *       id, name, npm, doc, env,
@@ -14,11 +18,16 @@
  *     }
  *   }
  *
- * 设计:
- *   - 懒加载 + 进程内缓存,面板不在用时零开销
- *   - 扁平化 + 按 id 去重 (first-wins, 跨 provider 同模型参数一致)
- *   - 模糊搜索走 fuse.js,只索引 id + name —— 符合用户"按模型名找"的直觉
- *   - 文件 1.7MB / 4000+ 模型, 全量推给 webview 太重 → 只推搜索结果
+ * Design:
+
+ *   - Lazy loading + in-process caching, zero overhead when the panel is not in use
+
+ *   - Flattening + deduplication by id (first-wins, same model parameters across providers)
+
+ *   - Fuzzy search uses fuse.js, and only indexes id + name - in line with the user's intuition of "searching by model name"
+
+ *   - File size 1.7MB / 4000+ models, pushing the full amount to webview is too heavy → only pushing search results
+
  */
 import { readFileSync } from 'node:fs'
 import Fuse from 'fuse.js'
@@ -26,25 +35,35 @@ import { logger } from '../logger'
 import { getModelsCatalogFilePath } from './paths'
 
 export interface CatalogEntry {
-  /** 上游 provider key, e.g. "anthropic", "openai", "moark" */
+  /** Upstream provider key, e.g. "anthropic", "openai", "moark" */
+
   providerKey: string
-  /** 上游 provider 展示名, e.g. "Anthropic" */
+  /** Upstream provider display name, e.g. "Anthropic" */
+
   providerName: string
-  /** 模型 id, e.g. "claude-opus-4-5" */
+  /** Model id, e.g. "claude-opus-4-5" */
+
   id: string
-  /** 展示名, e.g. "Claude Opus 4.5 (latest)" */
+  /** Display name, e.g. "Claude Opus 4.5 (latest)" */
+
   name: string
-  /** 上下文 token 限制 (catalog.limit.context) */
+  /** Context token limit (catalog.limit.context) */
+
   contextLimit: number
-  /** 输出 token 限制 (catalog.limit.output) — 暂未使用,保留以便未来扩展 */
+  /** Output token limit (catalog.limit.output) — not used yet, reserved for future expansion */
+
   outputLimit?: number
-  /** 原生 reasoning / thinking 支持 */
+  /** Native reasoning/thinking support */
+
   reasoning: boolean
-  /** 原生 tool_call 支持 */
+  /** Native tool_call support */
+
   toolCall: boolean
-  /** 输入模态含 image → 可映射到 supportsImages */
+  /** The input modal contains image → can be mapped to supportsImages */
+
   hasImages: boolean
-  /** 发布日期 (YYYY-MM-DD) — 用于搜索结果降序排列 */
+  /** Release date (YYYY-MM-DD) — used to sort search results in descending order */
+
   releaseDate?: string
 }
 
@@ -77,15 +96,17 @@ function buildFuse(entries: CatalogEntry[]): Fuse<CatalogEntry> {
       { name: 'name', weight: 1 },
     ],
     threshold: 0.4, // 0 = exact, 1 = match anything
-    ignoreLocation: true, // 命中位置无所谓 (不偏好开头)
+    ignoreLocation: true, // Hit position doesn't matter (no preference for beginning)
     minMatchCharLength: 2,
     includeScore: false,
   })
 }
 
 function flatten(raw: CatalogRaw): CatalogEntry[] {
-  // 不做 id 去重 —— 不同聚合商对同一模型的 contextLimit 可能不一致 (catalog 未清理),
-  // 全部保留让用户自己挑正确的来源。
+  // No id deduplication - different aggregators may have inconsistent contextLimit for the same model (the catalog is not cleaned),
+
+  // All are reserved to allow users to pick the correct source.
+
   const out: CatalogEntry[] = []
   for (const [providerKey, prov] of Object.entries(raw)) {
     if (!prov || typeof prov !== 'object')
@@ -99,7 +120,7 @@ function flatten(raw: CatalogRaw): CatalogEntry[] {
         continue
       const ctx = m.limit?.context
       if (typeof ctx !== 'number')
-        continue // 只保留有 context 的条目,否则预填意义不大
+        continue // Only keep entries with context, otherwise prefilling is of little significance
       out.push({
         providerKey,
         providerName,
@@ -142,8 +163,10 @@ function loadCatalog(): CatalogEntry[] {
 }
 
 /**
- * Fuse.js 模糊搜索 id + name,返回前 N 条。
- * query 为空时返回按 releaseDate 降序的最新条目 (browse 模式)。
+ * Fuse.js fuzzy search id + name, returns the top N items.
+
+ * Returns the latest entries in descending order by releaseDate when query is empty (browse mode).
+
  */
 export function searchCatalog(query: string, limit = 20): CatalogEntry[] {
   const entries = loadCatalog()
@@ -159,7 +182,8 @@ export function searchCatalog(query: string, limit = 20): CatalogEntry[] {
     .sort((a, b) => (b.releaseDate ?? '').localeCompare(a.releaseDate ?? ''))
 }
 
-/** 测试用 */
+/** for testing */
+
 export function resetCatalogCacheForTests(): void {
   cache = null
   fuse = null

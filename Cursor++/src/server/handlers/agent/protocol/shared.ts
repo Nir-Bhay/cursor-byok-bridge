@@ -1,11 +1,13 @@
 import type { ParsedRunRequest } from './types'
 
-/** XML 转义:preamble / system prompt 中用作 attribute 和 inner text */
+/** XML escape: used as attribute and inner text in preamble/system prompt */
+
 export function escapeXml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
-/** runRequest 缺失或形态异常时的默认 parsed 值 */
+/**Default parsed value when runRequest is missing or in abnormal form */
+
 export function emptyParsed(): ParsedRunRequest {
   return {
     userText: '',
@@ -70,10 +72,13 @@ export function emptyParsed(): ParsedRunRequest {
 }
 
 /**
- * requestContext.env.workspacePaths 是 fsPath 字符串，不是真实 workspace URI。
+ * requestContext.env.workspacePaths is an fsPath string, not a real workspace URI.
+
  *
- * Cursor checkpoint.previousWorkspaceUris 仍期望 URI-ish 值；这里仅为该兼容位
- * 合成 file:// 前缀字符串。不要把返回值当作真实 URI，更不要用于 remote/path 语义判断。
+ * Cursor checkpoint.previousWorkspaceUris still expects a URI-ish value; this is just the compatibility bit
+
+ * Synthesize file:// prefix string. Do not treat the return value as a real URI, let alone use it for remote/path semantic judgment.
+
  */
 export function workspaceUris(parsed: ParsedRunRequest): string[] {
   return (parsed.env.workspacePaths ?? [])
@@ -82,19 +87,29 @@ export function workspaceUris(parsed: ParsedRunRequest): string[] {
 }
 
 /**
- * 归一 proto `bytes` 字段。
+ * Normalize proto `bytes` field.
+
  *
- * proto 里声明为 bytes 的字段,到达服务端时未必是 Uint8Array —— 走 JSON 编码的
- * 路径 (RunSSE / BidiAppend 降级) 会把它变成 base64 字符串。只用 instanceof
- * 判断会静默丢数据,且现象具有极强的误导性:
+ * Fields declared as bytes in proto may not be Uint8Array when they arrive at the server - they are JSON encoded
+
+ * Path (RunSSE / BidiAppend downgrade) will turn it into a base64 string. Just use instanceof
+
+ * It is judged that data will be lost silently, and the phenomenon is extremely misleading:
+
  *
- *   实测 1-ClaudeCodeRev.log (2026-08-25):
- *     - requestContextParts.mcps_blob_id 过不了 instanceof → blob 从未取回
- *     - GetBlobResult.blob_data 过不了 instanceof → 报 "fetch returned no data",
- *       而客户端其实正常返回了数据
- *   两处叠加导致 MCP 整体退化成 legacy_flat + 空工具表。
+ *   Actual measurement 1-ClaudeCodeRev.log (2026-08-25):
+
+ *     - requestContextParts.mcps_blob_id cannot pass instanceof → blob is never retrieved
+
+ *     - GetBlobResult.blob_data cannot pass instanceof → reports "fetch returned no data",
+
+ *       The client actually returned the data normally.
+
+ *   The superposition of the two places causes the overall MCP to degenerate into legacy_flat + empty tool table.
+
  *
- * 凡是读 proto bytes 字段的地方都应走这里,不要各自写 instanceof。
+ * Whenever you read the proto bytes field, you should go here. Do not write instanceof separately.
+
  */
 export function toBytes(raw: unknown): Uint8Array | undefined {
   if (raw instanceof Uint8Array)

@@ -1,6 +1,7 @@
 import { ProviderAccordion } from './provider-accordion'
 
-/** Provider 列表容器 */
+/** Provider list container */
+
 export function Providers() {
   return (
     <div>

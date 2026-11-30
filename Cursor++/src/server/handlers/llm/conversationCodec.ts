@@ -127,7 +127,8 @@ class OpenAIChatConversationCodec extends BaseConversationCodec {
       }
     }
 
-    // user 消息：含图片时保留 image + text blocks，否则合并为纯文本
+    // User message: retain image + text blocks when containing images, otherwise merge into plain text
+
     const hasImages = message.content.some(block => block.type === 'image')
     if (hasImages) {
       return {
@@ -198,7 +199,8 @@ class GeminiConversationCodec extends BaseConversationCodec {
       }
     }
 
-    // user 消息：保留 image + text/thinking blocks
+    // user message: keep image + text/thinking blocks
+
     return {
       ...message,
       content: message.content.filter(block => block.type === 'text' || block.type === 'thinking' || block.type === 'image'),
@@ -238,14 +240,20 @@ export function encodeAnthropicRequestMessages(messages: LLMMessage[]): {
 }
 
 /**
- * 规范化工具 schema — 确保顶层是 {type: "object"}
+ * Normalization tool schema — make sure the top level is {type: "object"}
+
  *
- * MCP 工具的 inputSchema 可能不标准:
- *   - Zod union → {anyOf: [{type:"object",...}, ...]} 顶层无 type
- *   - 空 schema → {} 或 null
+ * The MCP tool's inputSchema may be non-standard:
+
+ *   - Zod union → {anyOf: [{type:"object",...}, ...]} No type at the top level
+
+ *   - empty schema → {} or null
+
  *
- * Anthropic 原生 API 宽容, 但 DeepSeek 等兼容 API 严格要求 type:"object"。
- * 此函数在进入任何 provider 编码前统一处理。
+ * Anthropic's native API is tolerant, but compatible APIs such as DeepSeek strictly require type: "object".
+
+ * This function is processed uniformly before entering any provider encoding.
+
  */
 function normalizeToolSchema(schema: Record<string, unknown>): Record<string, unknown> {
   if (!schema || typeof schema !== 'object')
@@ -254,7 +262,8 @@ function normalizeToolSchema(schema: Record<string, unknown>): Record<string, un
   if (schema.type === 'object')
     return schema
 
-  // anyOf / oneOf: 合并所有子 schema 的 properties (都设为可选)
+  // anyOf / oneOf: merge properties of all sub-schema (all set to optional)
+
   const branches = (schema.anyOf ?? schema.oneOf) as Record<string, unknown>[] | undefined
   if (Array.isArray(branches) && branches.length > 0) {
     const merged: Record<string, unknown> = {}
@@ -266,7 +275,8 @@ function normalizeToolSchema(schema: Record<string, unknown>): Record<string, un
     return { type: 'object', properties: merged }
   }
 
-  // 其他情况: 补 type
+  // Other cases: complement type
+
   return { ...schema, type: 'object', properties: schema.properties ?? {} }
 }
 
@@ -325,10 +335,14 @@ function toAnthropicMessage(msg: LLMMessage): Anthropic.MessageParam {
         blocks.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input })
         break
       case 'thinking':
-        // 有 signature → 带签名回传（Anthropic Claude）
-        // 无 signature 但有 text → 降级为 text
-        // 无 signature + 空 text → 仍编码为 thinking（DeepSeek 要求空 reasoning_content 回传）
-        // transformMessages 已对跨 model 做了降级，到此处的 thinking 块都是同 model 的
+        // With signature → Return with signature (Anthropic Claude)
+
+        // No signature but text → downgrade to text
+
+        // No signature + empty text → still encoded as thinking (DeepSeek requires empty reasoning_content return)
+
+        // transformMessages has been downgraded across models, and the thinking blocks here are all of the same model.
+
         if (block.signature) {
           blocks.push({ type: 'thinking', thinking: block.text, signature: block.signature } as any)
         }
@@ -413,7 +427,8 @@ function toOpenAIMessage(msg: LLMMessage): ChatCompletionMessageParam {
     return { role: 'assistant', content: textParts }
   }
 
-  // user 消息：含图片时构建 content parts 数组
+  // User message: Construct content parts array when including images
+
   const hasImages = msg.content.some(block => block.type === 'image')
   if (hasImages) {
     const parts: Array<{ type: 'text', text: string } | { type: 'image_url', image_url: { url: string, detail: 'high' } }> = []
@@ -452,9 +467,12 @@ export function encodeGeminiRequestMessages(messages: LLMMessage[]): {
     .filter(m => m.role !== 'system')
     .map(m => toGeminiContent(m))
 
-  // Gemini 要求: model turn 含 N 个 functionCall → 紧接的 user turn 必须含恰好 N 个 functionResponse。
-  // BYOK 上游(normalizeSemanticTurns)把多 tool_results 拆成独立 LLMMessage(Anthropic/OpenAI 需要),
-  // 但 Gemini 需要合并——相邻的 role:user + 全 functionResponse 的 Content 合为一个。
+  // Gemini requires: model turn contains N functionCall → the following user turn must contain exactly N functionResponse.
+
+  // BYOK upstream (normalizeSemanticTurns) splits multiple tool_results into independent LLMMessage (required by Anthropic/OpenAI),
+
+  // But Gemini needs to be merged - adjacent role:user + the Content of all functionResponse into one.
+
   const contents: Content[] = []
   for (const c of rawContents) {
     const prev = contents[contents.length - 1]
@@ -534,9 +552,12 @@ function toGeminiContent(msg: LLMMessage): Content {
       }
     }
     if (block.type === 'tool_use')
-      // Gemini SDK FunctionCall 定义含 id?(optional), 但 API 后端当前不接受此字段
-      // (传 id → 400 INVALID_ARGUMENT "Unknown name 'id' at function_call")。
-      // 仅发 name + args; 待 API 支持后可恢复 id 透传。
+      // Gemini SDK FunctionCall definition contains id?(optional), but the API backend does not currently accept this field
+
+      // (pass id → 400 INVALID_ARGUMENT "Unknown name 'id' at function_call").
+
+      // Only send name + args; id transparent transmission can be restored after API support.
+
       return { functionCall: { name: block.name, args: block.input } }
     return { text: '' }
   })
@@ -546,10 +567,14 @@ function toGeminiContent(msg: LLMMessage): Content {
 
 // ── OpenAI Responses API Codec ──
 //
-// Responses API 与 Chat Completions 的消息规范化差异:
-//   - reasoning blocks 保留 (Responses API 返回 reasoning items, 多轮时需回传)
-//   - tool_results 不需要拆分 (Responses API 的 function_call_output 是独立 input item)
-//   - system messages 保留在 normalizeMessages 里但编码时提取到 instructions
+// Message normalization differences between Responses API and Chat Completions:
+
+//   - reasoning blocks are retained (Responses API returns reasoning items, which need to be returned in multiple rounds)
+
+//   - tool_results does not need to be split (function_call_output of Responses API is an independent input item)
+
+//   - system messages are kept in normalizeMessages but extracted into instructions when encoding
+
 
 class OpenAIResponsesConversationCodec extends BaseConversationCodec {
   constructor() {
@@ -557,7 +582,8 @@ class OpenAIResponsesConversationCodec extends BaseConversationCodec {
   }
 
   normalizeSemanticTurns(turns: SemanticTurn[]): SemanticTurn[] {
-    // Responses API 支持 reasoning, 不需要丢弃 reasoningBlocks
+    // Responses API supports reasoning, no need to discard reasoningBlocks
+
     return turns
   }
 
@@ -580,14 +606,16 @@ class OpenAIResponsesConversationCodec extends BaseConversationCodec {
       return message
 
     if (message.role === 'assistant') {
-      // 保留 text + tool_use + thinking (reasoning) blocks
+      // Reserve text + tool_use + thinking (reasoning) blocks
+
       const kept = message.content.filter(block =>
         block.type === 'text' || block.type === 'tool_use' || block.type === 'thinking',
       )
       return kept.length > 0 ? { ...message, content: kept } : null
     }
 
-    // user: 含图片时保留 image + text, 否则合并纯文本
+    // user: keep image + text when images are included, otherwise merge plain text
+
     const hasImages = message.content.some(block => block.type === 'image')
     if (hasImages) {
       return {
@@ -608,7 +636,8 @@ export const openAIChatConversationCodec: ProviderConversationCodec = new OpenAI
 export const openAIResponsesConversationCodec: ProviderConversationCodec = new OpenAIResponsesConversationCodec()
 export const geminiConversationCodec: ProviderConversationCodec = new GeminiConversationCodec()
 
-// ── Responses API 编码 ──
+// ── Responses API encoding ──
+
 
 import type { ResponseInput, ResponseInputItem } from 'openai/resources/responses/responses'
 
@@ -618,14 +647,20 @@ export interface ResponsesEncodedInput {
 }
 
 /**
- * LLMMessage[] → Responses API 的 instructions + input items
+ * LLMMessage[] → Responses API instructions + input items
+
  *
- * 编码规则:
- *   - system messages → 合并为 instructions 字符串
+ * Encoding rules:
+
+ *   - system messages → merged into instructions string
+
  *   - user/assistant messages → EasyInputMessage items
- *   - assistant tool_use blocks → function_call items (独立 item, 不嵌套在 message 里)
- *   - tool messages → function_call_output items (call_id 关联)
- *   - assistant thinking blocks → ResponseReasoningItem (encrypted_content 用于无状态多轮推理上下文保留)
+ *   - assistant tool_use blocks → function_call items (independent item, not nested in message)
+
+ *   - tool messages → function_call_output items (call_id association)
+
+ *   - assistant thinking blocks → ResponseReasoningItem (encrypted_content for stateless multi-round reasoning context retention)
+
  */
 export function encodeResponsesInput(messages: LLMMessage[]): ResponsesEncodedInput {
   let instructions: string | undefined
@@ -659,9 +694,12 @@ export function encodeResponsesInput(messages: LLMMessage[]): ResponsesEncodedIn
       const thinkingBlocks = msg.content
         .filter((b): b is Extract<LLMContentBlock, { type: 'thinking' }> => b.type === 'thinking')
 
-      // thinking → ResponseReasoningItem (仅限同 provider 回传)
-      // Pi 方式: signature 是完整 ResponseReasoningItem JSON，直接还原。
-      // 跨 provider 的 thinking 块无有效 signature → 跳过（已由 transformMessages 降级为 text）。
+      // thinking → ResponseReasoningItem (only returned by the same provider)
+
+      // Pi method: signature is the complete ResponseReasoningItem JSON, which can be restored directly.
+
+      // Cross-provider thinking block has no valid signature → skipped (downgraded from transformMessages to text).
+
       for (const tb of thinkingBlocks) {
         if (tb.signature) {
           try {
@@ -670,7 +708,7 @@ export function encodeResponsesInput(messages: LLMMessage[]): ResponsesEncodedIn
               items.push(reasoningItem as unknown as ResponseInputItem)
             }
           }
-          catch { /* 非合法 JSON（跨 provider signature）→ 跳过 */ }
+          catch { /* Illegal JSON (cross-provider signature)→ skip */ }
         }
       }
 
@@ -688,13 +726,15 @@ export function encodeResponsesInput(messages: LLMMessage[]): ResponsesEncodedIn
       continue
     }
 
-    // user / assistant 纯文本
+    // user / assistant plain text
+
     if (typeof msg.content === 'string') {
       items.push({ role: msg.role as 'user' | 'assistant', content: msg.content })
       continue
     }
 
-    // user 含图片
+    // user contains pictures
+
     const hasImages = msg.content.some(b => b.type === 'image')
     if (hasImages) {
       const parts: Array<{ type: 'input_text', text: string } | { type: 'input_image', image_url: string, detail: 'high' }> = []
@@ -710,7 +750,8 @@ export function encodeResponsesInput(messages: LLMMessage[]): ResponsesEncodedIn
       continue
     }
 
-    // user 纯文本 content blocks
+    // user plain text content blocks
+
     const text = msg.content
       .filter((b): b is Extract<LLMContentBlock, { type: 'text' }> => b.type === 'text')
       .map(b => b.text)
@@ -737,14 +778,21 @@ export function encodeResponsesTools(
 
 // ── Anthropic Prompt Caching ──
 //
-// 对齐 Claude Code 策略 (HAR 实证):
-//   - system: 所有 text block 标记 cache_control
-//   - messages: 最后一条 user 消息的最后一个 content block 标记
-//   - tools: 不标记 (前缀缓存自动覆盖)
+// Align Claude Code strategy (HAR demonstration):
+
+//   - system: all text block tags cache_control
+
+//   - messages: the last content block tag of the last user message
+
+//   - tools: no marking (prefix cache automatically overwrites)
+
 //
-// Anthropic 按前缀匹配缓存: tools → system → messages
-// cache_control 断点标记 "缓存到此处" 的边界，断点之前的内容被缓存。
-// 每个请求最多 4 个显式断点; 最小可缓存块大小 1024~4096 tokens (按模型)。
+// Anthropic cache by prefix match: tools → system → messages
+
+// cache_control breakpoint marks the boundary of "cache to here", and the content before the breakpoint is cached.
+
+// Maximum of 4 explicit breakpoints per request; minimum cacheable block size 1024~4096 tokens (by model).
+
 
 const CACHE_CONTROL_EPHEMERAL = { type: 'ephemeral' as const }
 
@@ -755,7 +803,8 @@ export function applyAnthropicCacheBreakpoints(
   system: Anthropic.MessageCreateParamsStreaming['system'] | undefined
   messages: Anthropic.MessageParam[]
 } {
-  // system: 所有 block 标记 (system prompt 几乎不变，缓存命中率最高)
+  // system: all block tags (system prompt is almost unchanged and has the highest cache hit rate)
+
   let cachedSystem = system
   if (typeof system === 'string' && system) {
     cachedSystem = [{ type: 'text' as const, text: system, cache_control: CACHE_CONTROL_EPHEMERAL }]
@@ -764,7 +813,8 @@ export function applyAnthropicCacheBreakpoints(
     cachedSystem = system.map(block => ({ ...block, cache_control: CACHE_CONTROL_EPHEMERAL }))
   }
 
-  // messages: 最后一条 user 消息的最后一个 content block 标记 (滑动窗口)
+  // messages: the last content block mark of the last user message (sliding window)
+
   const cachedMessages = [...messages]
   for (let i = cachedMessages.length - 1; i >= 0; i--) {
     const msg = cachedMessages[i]

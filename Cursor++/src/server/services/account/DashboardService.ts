@@ -1,21 +1,31 @@
 /**
- * aiserver.v1.DashboardService — 账户/设置/管理服务
+ * aiserver.v1.DashboardService — Account/Settings/Management Service
+
  *
- * 306 方法，Cursor 最大的管理服务，涵盖:
- *   - 计费 (28): GetPlanInfo, GetCurrentPeriodUsage, GetUsageLimitStatus, IsOnNewPricing...
- *   - 团队 (77): GetTeams, GetTeamAdminSettings, SendTeamInvite, ChangeSeat...
- *   - 插件 (27): GetEffectiveUserPlugins, GetManagedSkills, InstallUserPlugin...
+ * 306 Methods, Cursor’s largest management service, covers:
+
+ *   - Billing (28): GetPlanInfo, GetCurrentPeriodUsage, GetUsageLimitStatus, IsOnNewPricing...
+
+ *   - Teams (77): GetTeams, GetTeamAdminSettings, SendTeamInvite, ChangeSeat...
+
+ *   - Plugins (27): GetEffectiveUserPlugins, GetManagedSkills, InstallUserPlugin...
+
  *   - Slack (19): GetSlackInstallUrl, SetSlackAuth, GetSlackTeamSettings...
  *   - GitHub/Linear (22): ConnectGithubCallback, ConnectLinearCallback...
  *   - MCP (12): GetPluginMcpConfig, StoreMcpOAuthToken...
- *   - 命令 (2): GetGlobalCommands, GetTeamCommands
- *   - 隐私 (4): GetUserPrivacyMode, SetPrivacyMode...
- *   - 反馈 (19): SubmitFeedback, ReportBugbotDeeplinkEvent...
+ *   - Commands (2): GetGlobalCommands, GetTeamCommands
+
+ *   - Privacy (4): GetUserPrivacyMode, SetPrivacyMode...
+
+ *   - Feedback (19): SubmitFeedback, ReportBugbotDeeplinkEvent...
+
  *   - BGComposer (5): ListBackgroundComposerSecrets, CreateBackgroundComposerSecret...
- *   - 其他 (71): GetDefaultModel, GetServerConfig, Bedrock IAM...
+ *   - Others (71): GetDefaultModel, GetServerConfig, Bedrock IAM...
+
  *
  * Transport: backendUrl (api2.cursor.sh)
- *   部分方法有 transport 覆盖:
+ *   Some methods are covered by transport:
+
  *     - listBackgroundComposerSecrets, create/revoke → backgroundComposerProxyTransport
  */
 import type { ConnectRouter } from '@connectrpc/connect';
@@ -26,7 +36,8 @@ import {
     GetCurrentPeriodUsageResponse_PlanUsageSchema,
     GetUsageLimitStatusAndActiveGrantsResponse_UsageLimitPolicyStatusSchema,
 } from '../../gen/aiserver_v1_pb';
-// PrivacyMode 同时被 agent_v1 引用, 3.27.22 起由 emitter 拆入 aiserver_v1_shared
+// PrivacyMode is also referenced by agent_v1, and has been demolished into aiserver_v1_shared by emitter since 3.27.22
+
 import { PrivacyMode } from '../../gen/aiserver_v1_shared_pb';
 import { exportCanvasHtml, getCanvasesDir, lookupCanvasByKey, storeCanvas } from '../../handlers/canvas/canvasStore';
 import { fetchManagedSkills } from '../../config/managedSkillsStore';
@@ -81,9 +92,11 @@ export default (router: ConnectRouter) => {
         }),
 
         getEffectiveUserPlugins: async () => ({}),
-        // 插件市场 — 后续可考虑透传到官方 API 获取真实数据
+        // Plug-in Market — In the future, transparent transmission to the official API can be considered to obtain real data.
+
         listMarketplacePlugins: async () => ({ plugins: [] }),
-        // hasAutoSpillover: true → Settings 侧边栏显示 "Plan & Usage" (对齐官方)
+        // hasAutoSpillover: true → Settings sidebar displays "Plan & Usage" (Align to official)
+
         isOnNewPricing: async () => ({
             isOnNewPricing: true,
             hasAutoSpillover: true,
@@ -93,11 +106,13 @@ export default (router: ConnectRouter) => {
         },
         getTeamAdminSettingsOrEmptyIfNotInTeam: async () => ({}),
         getTeamReposOrEmptyIfNotInTeam: async () => ({}),
-        // 3.6 新增: 不带 OrEmpty 后缀 — 非 team 用户打官方返回 unauthenticated 重试风暴
+        // New in 3.6: Without OrEmpty suffix - non-team users will return unauthenticated retry storm when calling the official website
+
         getTeamAdminSettings: async () => ({}),
         getTeamBackgroundAgentSettings: async () => ({}),
         getTeamRepos: async () => ({}),
-        // GetMe — 使用 rpc-test 从官方账号抓取的真实响应形状与属性值。
+        // GetMe — Real response shapes and attribute values captured from official accounts using rpc-test.
+
         getMe: async () => ({ ...BYOK_GET_ME_RESPONSE }),
         getGlobalCommands: async () => ({}),
         getTeamCommands: async () => ({}),

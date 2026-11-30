@@ -1,13 +1,20 @@
 /**
- * providers.json 单项原子读写 + 反向索引
+ * providers.json single item atomic read and write + reverse index
+
  *
- * 单一真源:
- *   - 内存里维护 ProvidersConfig + Map<modelId, {provider, model}>
- *   - 加载时建立反向索引,modelId 跨 provider 重名 → first-wins + warn
- *   - 写入立即重建索引
+ * Single Source of Truth:
+
+ *   - In-memory maintenance ProvidersConfig + Map<modelId, {provider, model}>
+
+ *   - Create a reverse index when loading, modelId has the same name across providers → first-wins + warn
+
+ *   - Rebuild the index immediately on writes
+
  *
- * 读: 文件不存在 → 默认种子;损坏 → 默认种子并 warn
- * 写: tmp + rename, withSerial 串行化
+ * Read: file does not exist → default seed; corrupt → default seed and warn
+
+ * Write: tmp + rename, withSerial serialization
+
  */
 import type { ProviderEntry, ProviderModel, ProvidersConfig } from '../data/defaults'
 import { existsSync, unwatchFile, watchFile } from 'node:fs'
@@ -80,11 +87,15 @@ export function loadProviders(): ProvidersConfig {
 }
 
 /**
- * 首次启动确保 providers.json 存在 (不存在 → 写默认种子)。
+ * On first startup make sure providers.json exists (does not exist → writes default seed).
+
  *
- * 关键: 只在文件**物理不存在**时才写种子。如果文件存在但 readJsonOrNull 返回
- * null (权限错/JSON 损坏),**不覆盖** — 避免用户手动配置被空种子冲掉。
- * macOS 26+ 上曾观测到 extension host 因安全策略读文件失败的情况。
+ * Key: Only write the seed if the file does not physically exist. If the file exists but readJsonOrNull returns
+
+ * null (wrong permissions/corrupted JSON), **not overwritten** — to prevent users’ manual configuration from being washed away by empty seeds.
+
+ * On macOS 26+, it has been observed that the extension host fails to read files due to security policies.
+
  */
 export async function ensureProvidersFile(): Promise<ProvidersConfig> {
   const path = getProvidersFilePath()
@@ -95,14 +106,16 @@ export async function ensureProvidersFile(): Promise<ProvidersConfig> {
       reverseIndex = rebuildIndex(cache)
       return cache
     }
-    // 文件物理存在但解析失败 → 不覆盖,用空默认值运行 (让用户修复文件)
+    // File physically exists but parsing failed → do not overwrite, run with empty default value (let user repair file)
+
     if (existsSync(path)) {
       logger.warn({ path }, '[CFG] providers.json exists but failed to parse — not overwriting, using empty defaults')
       cache = clone(DEFAULT_PROVIDERS)
       reverseIndex = rebuildIndex(cache)
       return cache
     }
-    // 文件真的不存在 → 写入种子
+    // The file really does not exist → write to seed
+
     const seed = clone(DEFAULT_PROVIDERS)
     writeJsonAtomic(path, seed)
     cache = seed
@@ -124,20 +137,23 @@ export async function updateProviders(updater: (draft: ProvidersConfig) => void)
   })
 }
 
-/** 反向查找: modelId → {provider, model} */
+/** Reverse search: modelId → {provider, model} */
+
 export function lookupModel(modelId: string): ResolvedProviderModel | null {
   if (!cache)
     loadProviders()
   return reverseIndex.get(modelId) ?? null
 }
 
-/** 铺平所有 provider × model, 返回展示用的列表 */
+/** Flatten all providers × models and return a list for display */
+
 export function flattenModels(): ResolvedProviderModel[] {
   const config = cache ?? loadProviders()
   const out: ResolvedProviderModel[] = []
   for (const provider of config.providers) {
     for (const model of provider.models) {
-      // 与 reverseIndex 一致: 跨 provider 重名只保留第一个
+      // Consistent with reverseIndex: only the first one with the same name across providers is retained
+
       if (out.some(x => x.model.id === model.id))
         continue
       out.push({ provider, model })
@@ -151,25 +167,29 @@ export function getProvider(providerId: string): ProviderEntry | null {
   return config.providers.find(p => p.id === providerId) ?? null
 }
 
-/** 测试用: 重置缓存 */
+/** For testing: reset cache */
+
 export function resetProvidersCacheForTests(): void {
   cache = null
   reverseIndex = new Map()
 }
 
-/** 测试用: 直接注入 in-memory providers, 跳过磁盘读写 */
+/** For testing: directly inject in-memory providers, skip disk reading and writing */
+
 export function setProvidersForTests(config: ProvidersConfig): void {
   cache = clone(config)
   reverseIndex = rebuildIndex(cache)
 }
 
-// ── 文件监听: 外部变更 (其他实例 / 手动编辑) 自动重载 ──
+// ── File monitoring: external changes (other instances / manual editing) automatic reload ──
+
 
 type ProvidersChangeListener = () => void
 const changeListeners: ProvidersChangeListener[] = []
 let watching = false
 
-/** 注册 providers.json 变更回调 (用于跨实例状态同步) */
+/** Register providers.json change callback (for cross-instance state synchronization) */
+
 export function onProvidersChange(fn: ProvidersChangeListener): () => void {
   changeListeners.push(fn)
   return () => {
@@ -185,7 +205,8 @@ function reloadFromDisk() {
   reverseIndex = rebuildIndex(cache)
 }
 
-/** 启动 providers.json 文件监听 */
+/** Start providers.json file monitoring */
+
 export function startProvidersWatcher(): void {
   if (watching)
     return
@@ -199,7 +220,8 @@ export function startProvidersWatcher(): void {
   watching = true
 }
 
-/** 停止文件监听 */
+/** Stop file monitoring */
+
 export function stopProvidersWatcher(): void {
   if (!watching)
     return

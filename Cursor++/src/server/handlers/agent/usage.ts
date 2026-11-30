@@ -26,11 +26,15 @@ export function addUsage(totals: UsageTotals, usage: LLMUsage): UsageTotals {
 }
 
 /**
- * 近似当前会话上下文占用。
+ * Approximate current session context occupancy.
+
  *
- * inputTokens 代表本轮完整 prompt 规模(含全部历史消息), 是最准确的上下文大小信号。
- * outputTokens 代表本轮新增 assistant 内容, 下一轮会被加入 prompt。
- * 两者相加 ≈ 下一轮的预期 inputTokens, 作为"下一轮上下文压力"的近似。
+ * inputTokens represents the complete prompt size of this round (including all historical messages), and is the most accurate context size signal.
+
+ * outputTokens represents the new assistant content in this round, and prompt will be added in the next round.
+
+ * The two are added together ≈ the expected inputTokens for the next round, as an approximation of "next round context pressure".
+
  */
 export function estimateContextTokens(usage: LLMUsage): number {
     return Math.max(0, usage.inputTokens + usage.outputTokens);
@@ -50,28 +54,39 @@ export function computeContextUsagePercent(usedTokens: number, maxTokens: number
 }
 
 /**
- * 自动压缩触发判定 — 绝对 buffer 模式
+ * Automatic compression trigger determination—absolute buffer mode
+
  *
- * 参考 Claude Code (buffer=13K, outputReserve=20K) 但为 Cursor IDE 场景加大预留:
+ * Refer to Claude Code (buffer=13K, outputReserve=20K) but increase the reserve for Cursor IDE scenarios:
+
  *
- * Cursor Agent 每轮有 IDE 专属固定开销——system prompt + preamble (~15K),
- * 注册工具 schema (~10K), rules/skills/MCP instructions (~5K),
- * exec 通道封装 + blob 元数据开销。比 CLI 环境多 ~20-30K。
+ * Cursor Agent has IDE-specific fixed overhead per round - system prompt + preamble (~15K),
+
+ * Registration tool schema (~10K), rules/skills/MCP instructions (~5K),
+
+ * exec channel packaging + blob metadata overhead. ~20-30K more than the CLI environment.
+
  *
  *   effectiveWindow = maxTokens - outputReserve(20K)
  *   threshold = effectiveWindow - bufferTokens(20K)
  *
- * 以 200K 模型 80% 触发为基准测算:
- *   128K 模型: threshold=88K  → ~69%, 留 40K 余量
- *   200K 模型: threshold=160K → ~80%, 留 40K 余量 ← 基准
- *   1M 模型:  threshold=960K → 96%, 留 40K 余量
- * 40K ≈ 2 轮 Agent tool 调用余量 (system 15K + tool result 15K + output 8K)
+ * Calculated based on 80% triggering of 200K model:
+
+ *   128K model: threshold=88K → ~69%, leaving 40K margin
+
+ *   200K model: threshold=160K → ~80%, leaving 40K margin ← baseline
+
+ *   1M model: threshold=960K → 96%, leaving 40K margin
+
+ * 40K ≈ 2 rounds of Agent tool call margin (system 15K + tool result 15K + output 8K)
+
  */
 const AUTOCOMPACT_BUFFER_TOKENS = 20_000
 const MAX_OUTPUT_RESERVE = 20_000
 
 export function getAutoCompactThreshold(maxTokens: number, maxOutputTokens = 8192): number {
-    // 模型没配 contextTokenLimit 时窗口大小是 0: 无从判断占用, 不能让阈值算成负数而每轮必压
+    // When the model is not configured with contextTokenLimit, the window size is 0: there is no way to judge the occupancy, and the threshold cannot be calculated as a negative number and must be pressed every round.
+
     if (!(maxTokens > 0)) return Infinity
     const outputReserve = Math.min(maxOutputTokens, MAX_OUTPUT_RESERVE)
     const effective = maxTokens - outputReserve

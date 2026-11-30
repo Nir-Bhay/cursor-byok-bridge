@@ -7,11 +7,15 @@ import { mapPartialToolName, mapToolName, parseFlatMcpToolName, resolveExecution
 import { getProviderToolCatalog } from '../handlers/llm/toolCatalog'
 
 /**
- * dynamic namespace 模式下的 CallDynamicTool 路由。
+ * CallDynamicTool routing in dynamic namespace mode.
+
  *
- * Cursor 3.15.6 起第三方 MCP 工具不再逐个注册为 LLM 工具,而是收进 namespace。
- * LLM 先用 GetDynamicTools 取 schema,再用 CallDynamicTool{namespace,toolName,arguments}
- * 调用。见 analysis/mcp-dynamic-tools.md。
+ * Starting from Cursor 3.15.6, third-party MCP tools are no longer registered as LLM tools one by one, but are included in the namespace.
+
+ * LLM first uses GetDynamicTools to get the schema, and then uses CallDynamicTool{namespace,toolName,arguments}
+
+ * call. See analysis/mcp-dynamic-tools.md.
+
  */
 
 const AVAILABLE = [
@@ -83,7 +87,8 @@ it('accepts the server display name as well as the identifier', () => {
 })
 
 it('still accepts the legacy CallMcpTool name and server param', () => {
-  // 会话中途升级时,LLM 可能仍按旧词表发起调用 —— 不能失配
+  // When upgrading mid-session, LLM may still make calls based on the old vocabulary - no mismatch
+
   const { cursorToolType, sanitizedInput } = resolveToolCall(
     'CallMcpTool',
     { server: 'user-ida-pro-mcp', toolName: 'decompile', arguments: { addr: '0x1' } },
@@ -95,8 +100,10 @@ it('still accepts the legacy CallMcpTool name and server param', () => {
 })
 
 it('still forwards the call when the tool is absent from the routing table', () => {
-  // 客户端 callTool 以 toolName 为准,serverIdentifier 只是过滤器 —— 宁可让
-  // 客户端报 tool-not-found,也不要在这里静默吞掉调用。
+  // The client callTool is based on toolName, and serverIdentifier is just a filter - it would rather be
+
+  // The client reports tool-not-found, and do not swallow the call silently here.
+
   const { cursorToolType, sanitizedInput } = resolveToolCall(
     'CallDynamicTool',
     { namespace: 'other-server', toolName: 'unknown_tool', arguments: { a: 1 } },
@@ -126,12 +133,14 @@ it('maps GetDynamicTools onto the discovery tool call', () => {
     AVAILABLE,
   )
   expect(cursorToolType).toBe('getMcpToolsToolCall')
-  // 该工具走服务端自执行,input 原样透传给渲染层
+  // This tool is self-executed on the server side, and the input is transparently passed to the rendering layer as it is.
+
   expect(sanitizedInput.namespace).toBe('user-ida-pro-mcp')
 })
 
 it('exposes both dynamic-tool metas in every provider prompt vocabulary', () => {
-  // 曾只有 openai 词表含 MCP 调用工具,导致 anthropic/gemini 会话读得到 descriptor 却调不动
+  // In the past, only the openai vocabulary included the MCP calling tool, which resulted in the anthropopic/gemini session being able to read the descriptor but not being able to call it.
+
   for (const provider of ['anthropic', 'openai-chat', 'openai-responses', 'gemini'] as const) {
     const vocab = getProviderToolCatalog(provider).promptVocabulary
     expect(vocab, `${provider} vocabulary`).toContain('CallDynamicTool')
@@ -169,32 +178,41 @@ describe('defensive flat MCP routing', () => {
 })
 
 /**
- * cursor namespace 下的原生工具身份必须贯穿"预告 → 分流 → 执行"三段。
+ * The identity of the native tool under the cursor namespace must run through the three stages of "announcement → distribution → execution".
+
  *
- * 客户端按 toolCall.tool.case 分派到独立 handler。其中 editToolCall /
+ * Clients are dispatched to independent handlers according to toolCall.tool.case. where editToolCall /
+
  * updateTodosToolCall / shellToolCall / createPlanToolCall / taskToolCall /
- * askQuestionToolCall 六种走 specialToolHandlers,命中已有 bubble 时只
- * setBubbleData(status/params/toolCall) 而**不写 toolCallType** ——
- * 类型由建 bubble 的那一帧永久决定 (3.15.6 / 3.16.29 / 3.17.19 一致)。
+ * askQuestionToolCall has six specialToolHandlers, only when hitting a bubble
+
+ * setBubbleData(status/params/toolCall) without writing toolCallType ——
+
+ * The type is permanently determined by the frame in which the bubble is created (consistent with 3.15.6 / 3.16.29 / 3.17.19).
+
  *
- * 所以任何一段用错名字,后面都改不回来:
- *   预告帧猜成 mcpToolCall  → Task 永远渲染成 MCP 菱形图标
- *   分流按 tc.name 判断     → Task 掉进串行路径,丢掉并发启动与 subagent 模型解析
+ * Therefore, if you use the wrong name in any paragraph, you cannot change it back later:
+
+ *   The trailer frame is guessed as mcpToolCall → Task is always rendered as MCP diamond icon
+
+ *   Diversion is judged according to tc.name → Task falls into the serial path, and concurrent startup and subagent model analysis are lost.
+
  */
-describe('cursor namespace 的原生工具身份', () => {
-  it('对 CallDynamicTool 不发预告帧 —— 此刻参数未到,类型不可判定', () => {
+describe('The native tool identity of the cursor namespace', () => {
+  it('No preview frame is sent to CallDynamicTool - the parameters have not arrived at this moment and the type cannot be determined', () => {
     for (const alias of ['CallDynamicTool', 'call_dynamic_tool', 'CallMcpTool', 'call_mcp_tool'])
       expect(mapPartialToolName(alias), alias).toBeNull()
   })
 
-  it('类型确定的工具照发预告帧', () => {
-    // GetDynamicTools 的 cursorToolType 固定,不存在歧义
+  it('Type-determined tools send teaser frames', () => {
+    // The cursorToolType of GetDynamicTools is fixed and there is no ambiguity
+
     expect(mapPartialToolName('GetDynamicTools')).toBe('getMcpToolsToolCall')
     expect(mapPartialToolName('Task')).toBe('taskToolCall')
     expect(mapPartialToolName('user-ida-pro-mcp-decompile')).toBe('mcpToolCall')
   })
 
-  it('解包出执行侧的真实工具名', () => {
+  it('Unpack the real tool name on the execution side', () => {
     expect(resolveExecutionToolName(
       'CallDynamicTool',
       { namespace: 'cursor', toolName: 'Task', arguments: { prompt: 'go' } },
@@ -202,9 +220,11 @@ describe('cursor namespace 的原生工具身份', () => {
     )).toBe('Task')
   })
 
-  it('未注册 / 参数非法 / 非 cursor namespace 一律不解包', () => {
-    // 不解包 = 交给 resolveToolCall 走 resolutionError 反馈给 LLM,
-    // 而不是在分流处静默当成原生工具启动
+  it('Unregistered/Illegal parameter/Non-cursor namespace will not be unpacked', () => {
+    // Do not unpack = hand it to resolveToolCall and send resolutionError back to LLM,
+
+    // Instead of silently starting it as a native tool at the branch point
+
     expect(resolveExecutionToolName(
       'CallDynamicTool',
       { namespace: 'cursor', toolName: 'Task', arguments: {} },
@@ -223,9 +243,11 @@ describe('cursor namespace 的原生工具身份', () => {
     expect(resolveExecutionToolName('Shell', { command: 'ls' }, [{ tool: 'Task' }])).toBe('Shell')
   })
 
-  it('分流判据与执行判据不得漂移', () => {
-    // resolveExecutionToolName (分流) 与 resolveToolCall (执行) 若给出不同答案,
-    // 就会出现"分流当 MCP、执行当 Task"这类自相矛盾的状态
+  it('The diversion criterion and execution criterion must not drift', () => {
+    // If resolveExecutionToolName (diversion) and resolveToolCall (execution) give different answers,
+
+    // There will be a contradictory state such as "distribution as MCP and execution as Task".
+
     const cases: Array<[Record<string, unknown>, Array<{ tool: string }>]> = [
       [{ namespace: 'cursor', toolName: 'Task', arguments: {} }, [{ tool: 'Task' }]],
       [{ namespace: 'cursor', toolName: 'Task', arguments: {} }, []],
@@ -240,7 +262,7 @@ describe('cursor namespace 的原生工具身份', () => {
     }
   })
 
-  it('经 CallDynamicTool 启动的 Task 走 subagent 通道,不走 mcpArgs', async () => {
+  it('Tasks started by CallDynamicTool use the subagent channel instead of mcpArgs.', async () => {
     const frames: AgentServerMessage[] = []
     const iterator = launchTaskTool({
       toolCall: {
@@ -267,10 +289,14 @@ describe('cursor namespace 的原生工具身份', () => {
 
     expect(result.value?.cursorToolType).toBe('taskToolCall')
 
-    // 帧的 case 由 cursorToolType / 硬编码 kind 决定,不受工具名影响 ——
-    // tc.name 真正决定的是 args 用哪个 builder 填充。曾用 tc.name 构建,
-    // 于是走到 McpArgs 的 builder 上,proto 字段全部对不上号:
-    // taskToolCall 拿不到 description/prompt,subagentArgs 拿不到 prompt/subagentType。
+    // The frame's case is determined by cursorToolType / hard-coded kind and is not affected by the tool name -
+
+    // What tc.name really determines is which builder args is filled with. Was built with tc.name,
+
+    // So I went to the builder of McpArgs, and all the proto fields did not match:
+
+    // taskToolCall cannot get description/prompt, subagentArgs cannot get prompt/subagentType.
+
     const started = frames.find(frame => frame.message.case === 'interactionUpdate')
     if (started?.message.case !== 'interactionUpdate')
       throw new Error('expected toolCallStarted frame')

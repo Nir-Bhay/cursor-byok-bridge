@@ -34,7 +34,8 @@ export async function check() {
       continue;
     }
     const wb = readFileSync(file, 'utf-8');
-    // 远端窗口 agent host 拓扑守卫 (3.13+): 干跑定位赋值点, 与 hook 注入同批写入
+    // Remote window agent host topology guard (3.13+): dry run positioning assignment point, written in the same batch as hook injection
+
     if (!hasAgentHostTopology(wb)) {
       console.log(info(`Agent host topology (${label}): not present (pre-3.13, OK)`));
     }
@@ -50,9 +51,12 @@ export async function check() {
         allOk = false;
       }
     }
-    // 与 patch-inject.js 的 ANCHORS 保持一致 —— 3.17.8 起模块注册键从
-    // "out-build/external/bufbuild/connect/callback-client.js" 缩短为
-    // "callback-client.js",只取文件名可同时命中新旧两种形态。
+    // Consistent with ANCHORS of patch-inject.js - module registration keys from 3.17.8 onwards
+
+    // "out-build/external/bufbuild/connect/callback-client.js" is shortened to
+
+    // "callback-client.js", just taking the file name can hit both the old and new forms.
+
     if (isInjectCurrent(wb)) {
       console.log(ok(`Renderer hook (${label}): payload + active transport call site`));
       continue;

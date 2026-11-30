@@ -1,5 +1,6 @@
 /**
- * product.json checksum 更新
+ * product.json checksum update
+
  */
 import { createHash } from 'crypto';
 import { readFileSync, writeFileSync, readdirSync } from 'fs';
@@ -31,7 +32,8 @@ export function updateChecksums(paths, modifiedFiles, tag, log) {
   }
 
   if (updated > 0) {
-    // 备份 product.json (按 tag 作用域,不同 patch 步骤的备份独立存在)
+    // Back up product.json (according to tag scope, backups of different patch steps exist independently)
+
     createBackup(paths.productJson, tag, log);
     writeFileSync(paths.productJson, JSON.stringify(product, null, 2) + '\n');
   }

@@ -93,7 +93,8 @@ export const WriteTool: ToolRegistryEntry = {
     execArgsType: 'writeArgs',
     llmToolByProvider: {
         anthropic: ANTHROPIC,
-        // OpenAI 使用 ApplyPatch 而非 Write — 见 ApplyPatch.ts
+        // OpenAI uses ApplyPatch instead of Write — see ApplyPatch.ts
+
         gemini: GEMINI,
     },
     buildStartedArgs: (input) => ({

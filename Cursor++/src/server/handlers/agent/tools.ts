@@ -1,44 +1,67 @@
 /**
- * Tool Call 处理
+ * Tool call processing
+
  *
- * Agent 协议中的工具调用生命周期 (从原始抓包分析):
+ * Tool call life cycle in Agent protocol (analysis from original packet capture):
+
  *
- * 1. LLM 返回 tool_use block:
- *    → partialToolCall (预告，参数未完成)
- *    → tokenDelta ×N (参数 tokens)
- *    → toolCallStarted (参数完整)
+ * 1. LLM returns tool_use block:
+
+ *    → partialToolCall (preview, parameters are not completed)
+
+ *    → tokenDelta ×N (parameter tokens)
+
+ *    → toolCallStarted (complete parameters)
+
  *
- * 2. Server 发送执行指令给 Client:
+ * 2. Server sends execution instructions to Client:
+
  *    → execServerMessage (grepArgs/readArgs/writeArgs/shellStreamArgs/...)
  *
- * 3. Client 本地执行，通过 BidiAppend 回传:
+ * 3. Client executes locally and returns through BidiAppend:
+
  *    ← execClientMessage (grepResult/readResult/writeResult/...)
  *    ← execClientControlMessage (streamClose)
  *
- * 4. Server 收到结果:
- *    → kvServerMessage (保存工具结果 blob)
- *    → checkpoint (更新 token 计数)
- *    → toolCallCompleted (含完整 args + result)
+ * 4. Server receives the result:
+
+ *    → kvServerMessage (save tool result blob)
+
+ *    → checkpoint (update token count)
+
+ *    → toolCallCompleted (including complete args + result)
+
  *
- * 5. 将结果喂回 LLM 继续生成 (可能触发更多 tool calls)
+ * 5. Feed the results back to LLM to continue generation (may trigger more tool calls)
+
  *
- * 工具类型与 exec 通道映射 (from CURSOR_API_SPEC.md §9.4):
- *   shell      → shellStreamArgs / shellStream (流式: start/stdout/exit)
- *   glob       → grepArgs / grepResult (复用 grep 通道, outputMode=files_with_matches)
+ * Tool type and exec channel mapping (from CURSOR_API_SPEC.md §9.4):
+
+ *   shell → shellStreamArgs / shellStream (streaming: start/stdout/exit)
+
+ *   glob → grepArgs / grepResult (reuse grep channels, outputMode=files_with_matches)
+
  *   grep       → grepArgs / grepResult
  *   read       → readArgs / readResult
  *   write/edit → writeArgs / writeResult
  *   delete     → deleteArgs / deleteResult
  *   readLints  → diagnosticsArgs / diagnosticsResult
  *   task       → subagentArgs / subagentResult
- *   await      → 分流: shell 走 readArgs/readResult (读 {terminalsFolder}/{shellId}.txt),
- *                subagent 走 subagentAwaitArgs/subagentAwaitResult。
- *                分流依据是 session 后台 job 注册表的 kind (见 toolRuntime.ts awaitToolCall 分支)。
+ *   await → shunt: shell goes readArgs/readResult (read {terminalsFolder}/{shellId}.txt),
+
+ *                subagent goes subagentAwaitArgs/subagentAwaitResult.
+
+ *                The basis for offloading is the kind of the session background job registry (see toolRuntime.ts awaitToolCall branch).
+
  *   mcp        → mcpArgs / mcpResult
- *   webSearch  → 无 exec 通道 (Server 端执行)
- *   webFetch   → 无 exec 通道 (Server 端执行)
- *   askQuestion → 无 exec 通道 (Client UI 处理)
- *   updateTodos → 无 exec 通道 (Client 本地处理)
+ *   webSearch → No exec channel (Server side execution)
+
+ *   webFetch → No exec channel (Server side execution)
+
+ *   askQuestion → No exec channel (Client UI processing)
+
+ *   updateTodos → no exec channel (Client local processing)
+
  */
 
 import { logger } from '../../logger';
@@ -50,7 +73,8 @@ export interface AvailableMcpTool {
     name: string;
     providerIdentifier?: string;
     toolName?: string;
-    /** 归属 server identifier — 回传 McpArgs.server_identifier,限定客户端工具查找范围 */
+    /** Belonging server identifier — Returns McpArgs.server_identifier to limit the search scope of the client tool */
+
     serverIdentifier?: string;
 }
 
@@ -59,10 +83,13 @@ export interface AvailableDynamicBuiltinTool {
 }
 
 /**
- * 将 LLM 返回的字符串枚举值转换为 proto int32 枚举值
+ * Convert the string enumeration value returned by LLM to a proto int32 enumeration value
+
  *
- * LLM 通过 tool_use 返回的字段值可能是字符串 (如 "TODO_STATUS_PENDING")，
- * 但 proto 中定义的是 int32 enum。需要转换后才能正确序列化。
+ * The field value returned by LLM through tool_use may be a string (such as "TODO_STATUS_PENDING"),
+
+ * But what is defined in proto is int32 enum. It needs to be converted before it can be serialized correctly.
+
  */
 const TODO_STATUS_MAP: Record<string, number> = {
     'TODO_STATUS_UNSPECIFIED': 0,
@@ -70,7 +97,8 @@ const TODO_STATUS_MAP: Record<string, number> = {
     'TODO_STATUS_IN_PROGRESS': 2,
     'TODO_STATUS_COMPLETED': 3,
     'TODO_STATUS_CANCELLED': 4,
-    // 新 lowercase 枚举（官方 Cursor 工具使用）
+    // New lowercase enumeration (used by the official Cursor tool)
+
     'pending': 1,
     'in_progress': 2,
     'completed': 3,
@@ -78,9 +106,11 @@ const TODO_STATUS_MAP: Record<string, number> = {
 };
 
 /**
- * 将 LLM tool_use input 中的字符串枚举转换为 proto 兼容的 int32
+ * Convert string enum in LLM tool_use input to proto compatible int32
+
  *
- * 目前处理:
+ * Currently processing:
+
  *   - TodoItem.status: "TODO_STATUS_PENDING" → 1
  */
 export function sanitizeToolInput(toolName: string, input: Record<string, unknown>): Record<string, unknown> {
@@ -98,11 +128,15 @@ export function sanitizeToolInput(toolName: string, input: Record<string, unknow
     return input;
 }
 
-// extractToolResult 已移除 — 被 toolkit/results/* 的分模块实现完全替代。
-// 旧代码用 switch-case 按 cursorToolType 硬编码,
-// 新架构通过 toolResults.ts 链式调度到各 toolkit/results/*.ts 子模块。
+// extractToolResult has been removed — completely replaced by a sub-module implementation of toolkit/results/*.
 
-/** LLM tool_use block → Cursor tool 类型映射 */
+// The old code used switch-case hardcoded by cursorToolType,
+
+// The new architecture is chain-dispatched to each toolkit/results/*.ts submodule through toolResults.ts.
+
+
+/** LLM tool_use block → Cursor tool type mapping */
+
 export interface ToolCallInfo {
     callId: string;
     name: string;
@@ -110,17 +144,21 @@ export interface ToolCallInfo {
 }
 
 /**
- * 将 LLM tool name 映射到 Cursor 的 toolCall 类型
+ * Map LLM tool name to toolCall type of Cursor
+
  *
- * LLM (Anthropic/OpenAI) 返回的 tool name 格式:
+ * The tool name format returned by LLM (Anthropic/OpenAI) is:
+
  *   read_file, write_file, shell, grep, glob, delete_file, ...
  *
- * Cursor 的 toolCall oneof 类型:
+ * toolCall oneof type of Cursor:
+
  *   shellToolCall, globToolCall, grepToolCall, readToolCall, editToolCall,
  *   deleteToolCall, readLintsToolCall, webSearchToolCall, webFetchToolCall,
  *   askQuestionToolCall, taskToolCall, mcpToolCall, updateTodosToolCall
  */
-/** 解析 Claude/MCP 生态常见的扁平名 mcp__<server>__<tool>。 */
+/** Parse the common flat name mcp__<server>__<tool> in the Claude/MCP ecosystem. */
+
 export function parseFlatMcpToolName(name: string): { server: string; toolName: string } | null {
     if (!name.startsWith('mcp__')) return null;
     const parts = name.split('__');
@@ -145,26 +183,42 @@ export function mapToolName(llmToolName: string): string {
 }
 
 /**
- * partialToolCall 预告帧的类型 —— 返回 null 表示本轮不发预告帧。
+ * partialToolCall The type of preview frame - return null to indicate that no preview frame will be sent this round.
+
  *
- * 预告帧发出时 tool_use 的参数尚未到达,只有 LLM 侧工具名可用。对
- * CallDynamicTool 而言真实身份藏在 arguments.namespace/toolName 里,此刻
- * 无从判定,只能猜一个 —— 而猜错的代价是不可逆的:
+ * When the trailer frame is sent, the tool_use parameter has not yet arrived, and only the LLM side tool name is available. Yes
+
+ * For CallDynamicTool, the real identity is hidden in arguments.namespace/toolName. At this moment
+
+ * There is no way to tell, you can only guess one - and the price of a wrong guess is irreversible:
+
  *
- * 客户端按 toolCall.tool.case 分派 handler。editToolCall / updateTodosToolCall /
- * shellToolCall / createPlanToolCall / taskToolCall / askQuestionToolCall 六种
- * 走 specialToolHandlers,其余走通用路径。通用路径的 upsertToolFormerBubbleData
- * 会写 tool 字段,允许后续帧改型;而 specialToolHandler 命中已有 bubble 时只
- * setBubbleData(status/params/toolCall),**不写 toolCallType** ——
- * bubble 被预告帧的类型永久锁死 (3.15.6 / 3.16.29 / 3.17.19 行为一致)。
+ * The client dispatches the handler according to toolCall.tool.case. editToolCall/updateTodosToolCall/
+
+ * shellToolCall / createPlanToolCall / taskToolCall / askQuestionToolCall six types
+
+ * Take specialToolHandlers, and the rest take the common path. upsertToolFormerBubbleData for universal path
+
+ * The tool field will be written to allow subsequent frame modifications; and specialToolHandler will only
+
+ * setBubbleData(status/params/toolCall),**do not write toolCallType** ——
+
+ * The bubble is permanently locked by the type of the teaser frame (consistent behavior in 3.15.6 / 3.16.29 / 3.17.19).
+
  *
- * 于是 CallDynamicTool(cursor, Task) 猜成 mcpToolCall 后,即便 toolCallStarted
- * 发的是 taskToolCall,UI 仍渲染成 MCP 菱形图标。预告帧本就是可选的
- * (handlePartialToolCall 只做 markToolCallAsUnfinished + 建预览 bubble),
- * 省掉它,让 toolCallStarted 一次给出准确类型。
+ * So after CallDynamicTool(cursor, Task) is guessed as mcpToolCall, even if toolCallStarted
+
+ * What is sent is taskToolCall, and the UI is still rendered as an MCP diamond icon. Teaser frames are optional
+
+ * (handlePartialToolCall only does markToolCallAsUnfinished + build preview bubble),
+
+ * Omit it and let toolCallStarted give the exact type once.
+
  *
- * GetDynamicTools 不在此列 —— 它的 cursorToolType 固定为 getMcpToolsToolCall,
- * 不存在歧义,预告帧照发。
+ * GetDynamicTools is not listed here - its cursorToolType is fixed to getMcpToolsToolCall,
+
+ * There is no ambiguity and the trailer frame will be sent as it is.
+
  */
 export function mapPartialToolName(llmToolName: string): string | null {
     if (isDynamicInvokeToolName(llmToolName)) return null;
@@ -173,11 +227,15 @@ export function mapPartialToolName(llmToolName: string): string | null {
 }
 
 /**
- * CallDynamicTool 的别名集合。
+ * A collection of aliases for CallDynamicTool.
+
  *
- * CallDynamicTool / call_dynamic_tool 是官方 3.15.6 起的名字;
- * CallMcpTool / call_mcp_tool 是本项目早期实现与旧版本的参数名,保留兼容,
- * 避免会话中途升级时正在进行的调用失配。
+ * CallDynamicTool / call_dynamic_tool is the official name since 3.15.6;
+
+ * CallMcpTool / call_mcp_tool is the parameter name of the early implementation of this project and the old version, which remains compatible.
+
+ * Avoid in-progress call mismatches when upgrading mid-session.
+
  */
 const DYNAMIC_INVOKE_ALIASES = new Set([
     'CallDynamicTool',
@@ -191,19 +249,24 @@ export function isDynamicInvokeToolName(llmToolName: string): boolean {
 }
 
 export interface DynamicInvokeTarget {
-    /** 官方用 serverIdentifier (如 user-ida-pro-mcp);保留 cursor 作为内置保留字 */
+    /** Official serverIdentifier (such as user-ida-pro-mcp); cursor is reserved as a built-in reserved word */
+
     namespace: string;
     toolName: string;
     args: Record<string, unknown>;
-    /** arguments 存在但不是 JSON object —— 官方 schema 要求 object,须拒绝 */
+    /** arguments exists but is not a JSON object - the official schema requires object and must be rejected */
+
     invalidArgs: boolean;
 }
 
 /**
- * 解包 CallDynamicTool 的路由目标 —— 纯函数,无日志无副作用。
+ * Unpack the routing target of CallDynamicTool - pure function, no logging and no side effects.
+
  *
- * 参数名兼容三种来源: 官方 namespace/toolName/arguments、
- * snake_case 变体、以及本项目早期的 server/args。
+ * Parameter names are compatible with three sources: official namespace/toolName/arguments,
+
+ * snake_case variants, and server/args from earlier in this project.
+
  */
 export function parseDynamicInvoke(
     llmToolName: string,
@@ -224,15 +287,22 @@ export function parseDynamicInvoke(
 }
 
 /**
- * 一次 tool call 最终执行的是哪个工具。
+ * Which tool is ultimately executed in a tool call.
+
  *
- * cursor namespace 下 CallDynamicTool 只是信封,真正执行的是内置工具本身。
- * 分流 (conversationRuntime Phase 1 的 Task 并发启动) 与执行
- * (toolRuntime 的 executionToolName) 必须用同一套判据,否则会出现
- * "分流当 MCP、执行当 Task" 这类自相矛盾的状态。
+ * CallDynamicTool under the cursor namespace is just an envelope, what is actually executed is the built-in tool itself.
+
+ * Offloading (Concurrent Start of Tasks in ConversationRuntime Phase 1) and Execution
+
+ * (executionToolName of toolRuntime) must use the same set of criteria, otherwise it will appear
+
+ * This is a self-contradictory state of "distribution as MCP, execution as Task".
+
  *
- * 未注册的 toolName 不展开 —— 保持与 resolveToolCall 一致,让它走
- * resolutionError 把错误反馈给 LLM,而不是在这里静默当成原生工具启动。
+ * Unregistered toolName is not expanded - keep it consistent with resolveToolCall and let it go
+
+ * resolutionError Feeds the error back to LLM instead of silently starting it as a native tool here.
+
  */
 export function resolveExecutionToolName(
     llmToolName: string,
@@ -248,18 +318,22 @@ export function resolveExecutionToolName(
 }
 
 /**
- * 将 Cursor toolCall 类型映射到 execServerMessage 的 args 类型
+ * Map the Cursor toolCall type to the args type of execServerMessage
+
  *
- * 返回 null 表示该工具无需 exec 通道 (Server 端或 Client 本地处理)
+ * Returning null indicates that the tool does not require an exec channel (server side or client local processing)
+
  */
 export function mapToolToExecArgs(cursorToolType: string): string | null {
     return findToolByCursorType(cursorToolType)?.execArgsType ?? null;
 }
 
 /**
- * 构造 execServerMessage 的 args 对象
+ * Construct the args object of execServerMessage
+
  *
- * 按 LLM 工具名（alias）查找构建函数，生成 Cursor 协议的 exec args。
+ * Find the build function by the LLM tool name (alias) and generate the exec args of the Cursor protocol.
+
  */
 export function buildExecArgs(
     llmToolName: string,
@@ -297,16 +371,24 @@ export function resolveToolCall(
 } {
     const sanitizedInput = sanitizeToolInput(llmToolName, input);
 
-    // dynamic namespace 模式: LLM 直接调 CallDynamicTool,自带
-    // namespace + toolName + arguments (官方 LLM 侧参数名,实测 3.15.6)。
-    // 这里把它映射成 McpArgs 需要的路由字段。
+    // dynamic namespace mode: LLM directly calls CallDynamicTool, built-in
+
+    // namespace + toolName + arguments (official LLM side parameter name, actual measurement 3.15.6).
+
+    // Here it is mapped to the routing field required by McpArgs.
+
     //
-    // namespace 的值官方用的是 serverIdentifier (如 user-ida-pro-mcp) ——
-    // <dynamic_tools> 段里的 name 属性就是它。但也接受 serverName,
-    // 因为 LLM 可能从 mcp_instructions 等处读到展示名。
+    // The official value of namespace is serverIdentifier (such as user-ida-pro-mcp) ——
+
+    // The name attribute in the <dynamic_tools> section is it. but also accepts serverName,
+
+    // Because LLM may read the display name from mcp_instructions etc.
+
     //
-    // 解包走 parseDynamicInvoke —— 与 resolveExecutionToolName 共用,
-    // 保证"分流判据"与"执行判据"永远一致。
+    // Unpack and go parseDynamicInvoke - shared with resolveExecutionToolName,
+
+    // Ensure that the "diversion criterion" and "execution criterion" are always consistent.
+
     const dynamicInvoke = parseDynamicInvoke(llmToolName, input);
     if (dynamicInvoke) {
         const { namespace: server, toolName, args, invalidArgs: hasInvalidArgs } = dynamicInvoke;
@@ -358,9 +440,12 @@ export function resolveToolCall(
         const matched = availableMcpTools.find(t =>
             t.toolName === toolName
             && (t.serverIdentifier === server || t.providerIdentifier === server));
-        // 路由结果直接决定 McpArgs 发给哪个 server。matched=false 时走的是
-        // "按 LLM 给的字面量硬发"这条兜底路径 —— 客户端很可能报 tool not found,
-        // 所以单独记一条,便于把"名字对不上"和"MCP server 本身故障"区分开。
+        // The routing result directly determines which server McpArgs is sent to. What happens when matched=false is
+
+        // "Force sending according to the literal value given by LLM" is a hidden path - the client is likely to report tool not found,
+
+        // Therefore, write down a separate entry to distinguish between "the name does not match" and "the MCP server itself is faulty".
+
         logger[matched ? 'debug' : 'warn']({
             llmToolName,
             namespace: server,
@@ -373,8 +458,10 @@ export function resolveToolCall(
         }, matched
             ? '[DYNAMIC-TOOLS] CallDynamicTool routed'
             : '[DYNAMIC-TOOLS] CallDynamicTool not in routing table — forwarding as-is');
-        // 未匹配到也照发 —— 客户端 callTool 以 toolName 为准,serverIdentifier 仅作过滤器;
-        // 宁可让客户端报 "tool not found",也好过我们这里静默吞掉调用。
+        // Even if there is no match, it will still be sent - the client callTool is based on toolName, and serverIdentifier is only used as a filter;
+
+        // It would be better for the client to report "tool not found" than for us to swallow the call silently.
+
         return {
             cursorToolType: 'mcpToolCall',
             sanitizedInput: {
@@ -402,8 +489,10 @@ export function resolveToolCall(
         };
     }
 
-    // Dynamic profile 正常情况下不会走到这里;保留这条防御路径处理模型根据
-    // Claude Code 训练惯例发出的 mcp__server__tool 名称。仍由客户端执行审批。
+    // Dynamic profile will not go here under normal circumstances; retain this defense path to process the model according to
+
+    // The mcp__server__tool name emitted by the Claude Code training routine. Approval is still performed by the client.
+
     const flat = parseFlatMcpToolName(llmToolName);
     if (flat) {
         const matched = resolveFlatMcpTool(flat, availableMcpTools);

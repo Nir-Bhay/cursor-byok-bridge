@@ -258,9 +258,11 @@ it('buildExecArgs for readLintsToolCall uses first path from paths[]', () => {
   expect(args.toolCallId).toBe('call-2')
 })
 
-it('task tool exec args match official subagent launch fields (方案 A: LLM 传入的 model 被忽略, 强制继承 currentModelId)', () => {
-  // 输入里故意塞一个 "composer-2-fast" 模拟 LLM 被原 schema 描述诱导的行为。
-  // 方案 A 下 buildExecArgs 应当完全忽略这个字段, 改用 options.currentModelId。
+it('task tool exec args match official subagent launch fields (Scenario A: The model passed in by LLM is ignored, and currentModelId is forced to be inherited)', () => {
+  // A "composer-2-fast" is intentionally inserted into the input to simulate the behavior induced by LLM by the original schema description.
+
+  // Under Option A, buildExecArgs should completely ignore this field and use options.currentModelId instead.
+
   const args = buildExecArgs('Task', {
     description: 'Find python script',
     prompt: 'Please find the name of the Python script that captures Claude status in this repository. Return just the filename.',
@@ -275,7 +277,8 @@ it('task tool exec args match official subagent launch fields (方案 A: LLM 传
   expect(args.subagentType).toBe('explore')
   expect(args.modelId).toBe('claude-sonnet-4')
   expect(args.prompt).toBe('Please find the name of the Python script that captures Claude status in this repository. Return just the filename.')
-  // proto3 bool 默认 false — LLM 不传 readonly 时 subagent 可读写(Agent 模式)
+  // proto3 bool defaults to false — when LLM does not pass readonly, subagent can read and write (Agent mode)
+
   expect(args.readonly).toBe(false)
   expect(args.parentConversationId).toBe('conv-parent')
 })
@@ -295,8 +298,10 @@ it('task tool exec args fall back to current run model when subagent model is un
 })
 
 it('task tool maps resume="self" to forkAgentId (self-fork), not resumeAgentId', () => {
-  // 官方 Task schema: resume="self" = self-fork(fork 当前父对话为新子 agent)。
-  // 必须翻译成 forkAgentId=当前 conversationId,否则客户端会把 "self" 当真实 agentId 找不到。
+  // Official Task schema: resume="self" = self-fork (fork the current parent conversation as the new child agent).
+
+  // It must be translated into forkAgentId=current conversationId, otherwise the client will treat "self" as the real agentId and cannot find it.
+
   const args = buildExecArgs('Task', {
     description: 'Fork current agent',
     prompt: 'Continue exploring from current state',
@@ -367,7 +372,7 @@ it('task tool result maps subagent success into official task success shape', ()
 })
 
 it('task tool result text exposes official subagent finalMessage response to the parent model', () => {
-  const finalMessage = '<user_visible_high_level_summary>撰写了一篇文章。</user_visible_high_level_summary>\n<response>\n# AI编程助手：软件开发的未来\n\n完整正文内容。\n</response>'
+  const finalMessage = '<user_visible_high_level_summary> wrote an article. </user_visible_high_level_summary>\n<response>\n# AI programming assistant: the future of software development\n\nFull text content. \n</response>'
   const result = normalizeToolResult('taskToolCall', buildExecToolResult('taskToolCall', {
     id: 1,
     subagentResult: {
@@ -381,8 +386,8 @@ it('task tool result text exposes official subagent finalMessage response to the
   }, {}), {})
   const text = buildToolResultText('taskToolCall', result, {})
 
-  expect(text).toContain('# AI编程助手：软件开发的未来')
-  expect(text).toContain('完整正文内容')
+  expect(text).toContain('#AIProgrammingAssistant: The future of software development')
+  expect(text).toContain('Complete text content')
   expect(text).toContain('[Subagent transcript: /tmp/subagent.md]')
   expect(text).not.toMatch(/^Subagent completed/)
   expect(result.result.value.transcriptPath).toBe('/tmp/subagent.md')

@@ -18,11 +18,15 @@ export function resolveToolPath(rawPath: unknown, _workspacePath?: string): stri
 }
 
 /**
- * Shell 工作目录参数 —— 与 resolveToolPath 同一原则: 原样透传, 由客户端 agent-exec 解析。
+ * Shell working directory parameter - the same principle as resolveToolPath: transparently transmitted as is and parsed by the client agent-exec.
+
  *
- * 三个 provider 的 Shell schema 声明的都是 snake_case `working_directory`;官方 agent-exec (3.27.22)
- * 同样读取 `"working_directory" in args ? args.working_directory : undefined` 原样作为 workingDirectory。
- * camelCase `workingDirectory` / `cwd` 兼容历史输入。
+ * The Shell schema of the three providers declares snake_case `working_directory`; official agent-exec (3.27.22)
+
+ * Also reads `"working_directory" in args ? args.working_directory : undefined` as workingDirectory.
+
+ * camelCase `workingDirectory` / `cwd` compatible with historical input.
+
  */
 export function shellWorkingDirectoryArg(input: Record<string, unknown>): string {
   const value = input.working_directory ?? input.workingDirectory ?? input.cwd;

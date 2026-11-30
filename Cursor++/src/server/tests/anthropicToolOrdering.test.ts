@@ -11,8 +11,10 @@ interface ObservedRoundState {
 }
 
 /**
- * 纯测试内复刻当前 conversationRuntime.ts 的事件累积逻辑，
- * 用来验证当前修复后的 assistant block 顺序。
+ * Replicate the event accumulation logic of the current conversationRuntime.ts in pure testing,
+
+ * Used to verify the current repaired assistant block sequence.
+
  */
 function flushPendingAssistantPrefix(state: ObservedRoundState): void {
   if (state.currentThinking) {
@@ -85,9 +87,9 @@ function replayAssistantRound(events: LLMStreamEvent[]): ObservedRoundState {
 
 function buildRoundSixLikeEvents(): LLMStreamEvent[] {
   return [
-    { type: 'text_delta', text: '让我' },
-    { type: 'text_delta', text: '检查是否有类似 program.md 的文档或者查看你' },
-    { type: 'text_delta', text: '提到的上下文。' },
+    { type: 'text_delta', text: 'let me' },
+    { type: 'text_delta', text: 'Check if there is a document like program.md or see if you' },
+    { type: 'text_delta', text: 'the context mentioned.' },
     { type: 'tool_use_start', id: 'toolu_grep', name: 'Grep' },
     { type: 'tool_use_delta', id: 'toolu_grep', input: '{"pattern":"gpu3|GPU.?3"' },
     { type: 'tool_use_delta', id: 'toolu_grep', input: ',"path":"d:\\NIPS2026"}' },
@@ -131,7 +133,7 @@ it('keeps pre-tool text ahead of tool_use blocks after the ordering fix', () => 
   const state = replayAssistantRound(buildRoundSixLikeEvents())
 
   const textBlock = state.roundAssistantBlocks.find(block => block.type === 'text') as Extract<LLMContentBlock, { type: 'text' }> | undefined
-  expect(textBlock?.text).toBe('让我检查是否有类似 program.md 的文档或者查看你提到的上下文。')
+  expect(textBlock?.text).toBe('Let me check if there is a documentation like program.md or see the context you mentioned.')
   expect(state.roundAssistantBlocks.map(block => block.type)).toEqual(['text', 'tool_use', 'tool_use'])
   expect(state.roundAssistantBlocks.map(block => block.type)).not.toEqual(['tool_use', 'tool_use', 'text'])
 })

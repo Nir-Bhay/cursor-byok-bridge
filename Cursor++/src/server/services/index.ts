@@ -1,21 +1,35 @@
 /**
- * 服务注册入口 — 27 个 ConnectRPC 服务
+ * Service registration portal — 27 ConnectRPC services
+
  *
- * 按用途分类:
- *   core/       — 核心 AI 能力 (AiService, ChatService, AgentService, BackgroundComposer, Bidi, Replay)
- *   completion/ — 代码补全 (CppService, CmdKService, FileSyncService)
- *   account/    — 账户/设置 (DashboardService, AuthService, InAppAdService)
- *   telemetry/  — 遥测/事件 (Analytics, Metrics, Profiling, Trace, *EventService)
- *   infra/      — 基础设施 (ServerConfig, Network, Health)
- *   repo/       — 代码仓库 (Repository, GitIndex, Upload)
+ * Classification by use:
+
+ *   core/ — core AI capabilities (AiService, ChatService, AgentService, BackgroundComposer, Bidi, Replay)
+
+ *   completion/ — code completion (CppService, CmdKService, FileSyncService)
+
+ *   account/ — Account/Settings (DashboardService, AuthService, InAppAdService)
+
+ *   telemetry/ — telemetry/events (Analytics, Metrics, Profiling, Trace, *EventService)
+
+ *   infra/ — Infrastructure (ServerConfig, Network, Health)
+
+ *   repo/ — code repository (Repository, GitIndex, Upload)
+
  *   mcp/        — MCP (MCPRegistryService)
  *
- * Transport 分布:
- *   api2 (BYOK 拦截)  — core/, account/, telemetry/ 大部分, infra/ServerConfig+Network, completion/Cpp
- *   api5 (BYOK 拦截)  — core/AgentService, infra/HealthService
- *   repo42 (不拦截)    — repo/*
- *   api3 (不拦截)      — completion/CmdKService
- *   geoCpp (不拦截)    — completion/FileSyncService
+ * Transport distribution:
+
+ *   api2 (BYOK interception) — core/, account/, telemetry/ most, infra/ServerConfig+Network, completion/Cpp
+
+ *   api5 (BYOK interception) — core/AgentService, infra/HealthService
+
+ *   repo42 (not intercepted) — repo/*
+
+ *   api3 (no interception) — completion/CmdKService
+
+ *   geoCpp (no interception) — completion/FileSyncService
+
  *   bcProxy (BYOK stub) — core/BackgroundComposerService
  */
 import type { ConnectRouter } from '@connectrpc/connect';

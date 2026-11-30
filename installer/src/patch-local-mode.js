@@ -1,27 +1,44 @@
 /**
- * Local Mode Patcher — 独立补丁
+ * Local Mode Patcher — Standalone patch
+
  *
- * 翻转 Cursor 内置的 buildFlags.localMode 编译标志:
+ * Flip the Cursor built-in buildFlags.localMode compilation flag:
+
  *   localMode:!1 → localMode:!0
  *
- * 影响所有进程的构建产物:
- *   - main.js (主进程: Sentry/更新 URL)
- *   - workbench.desktop.main.js (Editor Window: Agent 运行/模型/遥测/UI)
- *   - workbench.glass.main.js (Agent Window: 同上)
+ * Build artifacts that affect all processes:
+
+ *   - main.js (main process: Sentry/update URL)
+
+ *   - workbench.desktop.main.js (Editor Window: Agent Run/Model/Telemetry/UI)
+
+ *   - workbench.glass.main.js (Agent Window: Same as above)
+
  *   - extensionHostProcess.js (EHP: agentExecProvider.runLocalAgent)
- *   - alwaysLocalSingletonMain.js (utility process: 编译标志引用)
+ *   - alwaysLocalSingletonMain.js (utility process: compile flag reference)
+
  *
- * 启用后 Cursor 进入 Local Agent 模式:
- *   - Agent 运行走 extension host 内的 agentExecProvider，直接调 LLM API
- *   - 模型列表从 storage.localProviderModelIds 读取
- *   - Settings UI 显示 Local Agent Configuration Modal
- *   - 通过 CURSOR_LOCAL_AGENT_BASE_URL / CURSOR_LOCAL_AGENT_API_KEY 环境变量配置
- *   - 或通过 Settings UI 的 Base URL + API Key 输入框配置
+ * After enabling, Cursor enters Local Agent mode:
+
+ *   - Agent runs the agentExecProvider in the extension host and directly calls the LLM API
+
+ *   - The model list is read from storage.localProviderModelIds
+
+ *   - Settings UI displays Local Agent Configuration Modal
+
+ *   - Configured via CURSOR_LOCAL_AGENT_BASE_URL / CURSOR_LOCAL_AGENT_API_KEY environment variables
+
+ *   - Or configure through the Base URL + API Key input box of Settings UI
+
  *
- * 此补丁独立于 inject/always-local/katex 补丁管线:
- *   - 使用独立的 backup tag 'local-mode'
- *   - 可单独 install/uninstall
- *   - 不影响 BYOK Server 的 ConnectRPC 代理方案
+ * This patch is independent of the inject/always-local/katex patch pipeline:
+
+ *   - Use separate backup tag 'local-mode'
+
+ *   - Can be installed/uninstalled separately
+
+ *   - Does not affect BYOK Server's ConnectRPC proxy solution
+
  */
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';

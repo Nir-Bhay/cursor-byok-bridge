@@ -1,10 +1,15 @@
 /**
- * 兼容垫片 — 历史代码引用 ./routes 取 routes.json 路径或加载内容。
+ * Compatible shims - historical code references ./routes takes the routes.json path or loads content.
+
  *
- * 实际实现已迁移到:
- *   - config/paths.ts —— 路径常量
- *   - config/routesStore.ts —— 单项原子读写
- *   - data/defaults.ts —— 默认值
+ * The actual implementation has been migrated to:
+
+ *   - config/paths.ts - path constants
+
+ *   - config/routesStore.ts - single atomic read and write
+
+ *   - data/defaults.ts - default values
+
  */
 export { getRoutesFilePath } from './config/paths'
 export { loadRoutes } from './config/routesStore'

@@ -1,10 +1,12 @@
 import { ModelCard } from './model-card'
 
-/** Models 子区域 — 在 provider accordion body 内 */
+/** Models subarea — within provider accordion body */
+
 export function ModelsSection() {
   return (
     <div class="models-section" style="position:relative">
-      {/* Loading 遮罩 */}
+      {/* Loading mask */}
+
       <template {...{ 'x-if': '$store.app.remoteModels[p.id] && $store.app.remoteModels[p.id].loading' }}>
         <div class="models-loading-overlay">
           <span class="models-loading-spinner">Fetching models...</span>
@@ -23,7 +25,8 @@ export function ModelsSection() {
         </span>
       </div>
 
-      {/* Remote models 结果面板 */}
+      {/* Remote models results panel */}
+
       <template {...{ 'x-if': '$store.app.remoteModels[p.id] && $store.app.remoteModels[p.id].models && $store.app.remoteModels[p.id].models.length > 0' }}>
         <div class="remote-models-panel">
           <div class="remote-models-header">

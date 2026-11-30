@@ -1,14 +1,18 @@
 /**
- * Alpine.js store — webview 客户端全部逻辑
+ * Alpine.js store — all logic of webview client
+
  *
- * 替代原先 panel-provider.ts 内的 640 行内联 JS。
- * Alpine 响应式代理自动追踪 mutation → DOM 更新, 无需手动 render() / rebind。
+ * Replaced 640 lines of inline JS in the original panel-provider.ts.
+
+ * Alpine reactive proxy automatically tracks mutation → DOM updates, eliminating the need for manual render() / rebind.
+
  */
 import type { Alpine as AlpineType } from 'alpinejs'
 
 declare function acquireVsCodeApi(): { postMessage: (msg: any) => void, getState: () => any, setState: (s: any) => void }
 
-// acquireVsCodeApi 只能调用一次
+// acquireVsCodeApi can only be called once
+
 const vscode = acquireVsCodeApi()
 
 // debounce timer for catalog search
@@ -83,12 +87,15 @@ function providersEqual(a: any, b: any): boolean {
 }
 
 export function initApp(Alpine: AlpineType) {
-  // Alpine store 内 this 指向 proxy 对象, TS 无法推断 — 用 any 绕过
+  // This in Alpine store points to the proxy object, TS cannot infer it - use any to bypass
+
   const store: any = {
-    // ── 来自 extension 推送 ──
+    // ── Pushed from extension ──
+
     state: null as any,
 
-    // ── 本地 UI 状态 ──
+    // ── Local UI state ──
+
     drafts: {} as Record<string, any>,
     expanded: {} as Record<string, boolean>,
     modelExpanded: {} as Record<string, Record<string, boolean>>,
@@ -166,7 +173,8 @@ export function initApp(Alpine: AlpineType) {
     ac: null as { pid: string, mid: string, results: any[], selected: number, reqId: number } | null,
     acReqId: 0,
 
-    // ── 派生 ──
+    // ── Derive ──
+
     get providers(): any[] {
       if (!this.state)
         return []
@@ -177,7 +185,8 @@ export function initApp(Alpine: AlpineType) {
         seen.add(p.id)
         out.push(this.drafts[p.id] ?? p)
       }
-      // 新建但尚未保存的
+      // New but not yet saved
+
       for (const [id, draft] of Object.entries(this.drafts)) {
         if (!seen.has(id))
           out.push(draft)
@@ -198,7 +207,8 @@ export function initApp(Alpine: AlpineType) {
       return 'Offline'
     },
 
-    // ── Draft 管理 ──
+    // ── Draft management ──
+
     baseProvider(pid: string): any {
       return (this.state?.providers || []).find((p: any) => p.id === pid)
     },
@@ -212,7 +222,8 @@ export function initApp(Alpine: AlpineType) {
       return (d.models || []).find((x: any) => x.id === mid)
     },
 
-    /** 兼容模板旧命名：只读，不创建 draft。写操作必须调用 ensureDraft。 */
+    /** Compatible with the old naming of templates: read-only, no draft is created. Write operations must call ensureDraft. */
+
     getDraft(pid: string): any {
       return this.getProviderView(pid)
     },
@@ -242,7 +253,8 @@ export function initApp(Alpine: AlpineType) {
       return !providersEqual(base, draft)
     },
 
-    // ── 校验 ──
+    // ── Verification ──
+
     validate(pid: string) {
       const p = this.getDraft(pid)
       const all = this.providers
@@ -262,7 +274,8 @@ export function initApp(Alpine: AlpineType) {
       }
       if (!p.auth?.value?.trim())
         errors.authValue = 'Auth value is required'
-      // Anthropic 允许 apiKey / token 两种; 其他 provider 只允许 apiKey
+      // Anthropic allows both apiKey / token; other providers only allow apiKey
+
       if (p.type === 'anthropic') {
         if (!['apiKey', 'token'].includes(p.auth?.kind))
           errors.authKind = 'Invalid auth kind'
@@ -271,12 +284,14 @@ export function initApp(Alpine: AlpineType) {
         errors.authKind = `${p.type} only supports apiKey`
       }
 
-      // name 唯一
+      // name unique
+
       const dupName = all.filter((x: any) => (x.name || '').trim().toLowerCase() === (p.name || '').trim().toLowerCase()).length > 1
       if (dupName)
         errors.name = 'Duplicate provider name'
 
-      // model 校验
+      // model verification
+
       const modelErrors: Record<string, Record<string, string>> = {}
       const modelIds = new Set<string>()
       const OPTIONAL_NUM_FIELDS = ['thinkingBudgetTokens']
@@ -289,14 +304,16 @@ export function initApp(Alpine: AlpineType) {
         if (modelIds.has(m.id))
           me.id = 'Duplicate model id'
         modelIds.add(m.id)
-        // contextTokenLimit 必填 — 影响 Cursor UI 上下文进度条
+        // contextTokenLimit required — affects the Cursor UI context progress bar
+
         if (m.contextTokenLimit === undefined || m.contextTokenLimit === null || m.contextTokenLimit === '') {
           me.contextTokenLimit = 'Context token limit is required'
         }
         else if (!Number.isFinite(Number(m.contextTokenLimit)) || Number(m.contextTokenLimit) <= 0 || !Number.isInteger(Number(m.contextTokenLimit))) {
           me.contextTokenLimit = 'Must be a positive integer'
         }
-        // maxOutputTokens — noMaxTokens 开启时跳过必填校验
+        // maxOutputTokens — skip required validation when noMaxTokens is enabled
+
         if (!m.noMaxTokens) {
           if (m.maxOutputTokens === undefined || m.maxOutputTokens === null || m.maxOutputTokens === '') {
             me.maxOutputTokens = 'Max output tokens is required'
@@ -313,7 +330,8 @@ export function initApp(Alpine: AlpineType) {
             me[f] = 'Must be a non-negative integer'
           }
         }
-        // Budget 模式校验: thinking=true + 无 level → budget 必填, ≥1024, < maxOutputTokens
+        // Budget mode check: thinking=true + no level → budget required, ≥1024, < maxOutputTokens
+
         if (m.thinking && !m.thinkingLevel) {
           const b = m.thinkingBudgetTokens
           const maxOut = Number(m.maxOutputTokens) || 0
@@ -333,7 +351,8 @@ export function initApp(Alpine: AlpineType) {
       return { errors, modelErrors, ok: Object.keys(errors).length === 0 && Object.keys(modelErrors).length === 0 }
     },
 
-    // ── UI 操作 ──
+    // ── UI operation ──
+
     toggleExpand(pid: string) {
       this.expanded[pid] = !this.expanded[pid]
     },
@@ -344,7 +363,8 @@ export function initApp(Alpine: AlpineType) {
       this.modelExpanded[pid][mid] = !this.modelExpanded[pid][mid]
     },
 
-    // ── 字段更新 ──
+    // ──Field update──
+
     updateField(pid: string, field: string, value: any) {
       const d = this.ensureDraft(pid)
       if (field === 'auth.kind') {
@@ -366,7 +386,7 @@ export function initApp(Alpine: AlpineType) {
               if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed))
                 d.headers = parsed
             }
-            catch { /* 输入中途不合法 — 不更新 */ }
+            catch { /* The input is illegal — Not updated */ }
           }
         }
       }
@@ -400,10 +420,14 @@ export function initApp(Alpine: AlpineType) {
     },
 
     /**
-     * 切换 provider type 后规范化 auth.kind:
-     *   - anthropic 同时支持 apiKey / bearer token, 保留用户选择
-     *   - 其他 provider (openai-chat / openai-responses / gemini) 只支持 apiKey,
-     *     强制重置为 apiKey 避免旧的 "token" 残留污染
+     * Normalize auth.kind after switching provider type:
+
+     *   - anthropic supports both apiKey / bearer token, retaining user choice
+
+     *   - Other providers (openai-chat / openai-responses / gemini) only support apiKey,
+
+     *     Force reset to apiKey to avoid residual contamination of old "token"
+
      */
     normalizeAuthKind(pid: string) {
       const d = this.ensureDraft(pid)
@@ -443,7 +467,8 @@ export function initApp(Alpine: AlpineType) {
         m[field] = value
       }
 
-      // QS 联动: thinking/thinkingLevel 变更时自动开启对应 QS 开关
+      // QS linkage: automatically turn on the corresponding QS switch when thinking/thinkingLevel changes
+
       if (field === 'thinking' || field === 'thinkingLevel') {
         this._syncQsFromDefaults(pid, mid)
       }
@@ -482,12 +507,14 @@ export function initApp(Alpine: AlpineType) {
           m.contextTokenLimitForMaxMode = n
       }
 
-      // QS 联动: budget 模式 (thinkingBudgetTokens) 变更时同样自动开启 QS 开关
+      // QS linkage: QS switch is also automatically turned on when budget mode (thinkingBudgetTokens) changes
+
       if (field === 'thinkingBudgetTokens')
         this._syncQsFromDefaults(pid, mid)
     },
 
-    // ── Provider / Model 增删 ──
+    // ── Provider / Model addition and deletion ──
+
     addProvider() {
       const p = {
         id: uid('provider'),
@@ -510,7 +537,7 @@ export function initApp(Alpine: AlpineType) {
         contextTokenLimit: 128000,
         maxOutputTokens: 8192,
         thinking: false,
-        defaultOn: true, // 新建模型默认启用, 避免用户忘记勾选导致客户端看不到
+        defaultOn: true, // New models are enabled by default to avoid users forgetting to check the box and causing the client not to see it.
       }
       if (!d.models)
         d.models = []
@@ -551,8 +578,10 @@ export function initApp(Alpine: AlpineType) {
             m.parameters.effort = this._qsLevelsForType(pType)
         }
       }
-      // budget 模式 (Anthropic/Gemini): QS 没有 budget 轴, 只联动 Thinking Toggle,
-      // 运行时由 resolved.thinkingBudgetTokens 兜底
+      // budget mode (Anthropic/Gemini): QS does not have a budget axis, only the Thinking Toggle is linked,
+
+      // The runtime is handled by resolved.thinkingBudgetTokens
+
       else if (m.thinking && m.thinkingBudgetTokens && !isOpenAI) {
         if (!m.parameters)
           m.parameters = {}
@@ -742,7 +771,8 @@ export function initApp(Alpine: AlpineType) {
       if (!m)
         return
 
-      // id 保持 addModel 生成的随机值不变 — 作为跨 provider 全局唯一 key
+      // id keeps the random value generated by addModel unchanged — as a globally unique key across providers
+
       m.apiModel = entry.id
       if (!m.displayName?.trim())
         m.displayName = entry.name
@@ -765,8 +795,10 @@ export function initApp(Alpine: AlpineType) {
         m.supportsImages = entry.hasImages
 
       this.ac = null
-      // x-effect 在 input 聚焦时不回写 DOM，blur 后又不重跑（m.apiModel 无二次变化）。
-      // 因此手动将选中的 entry.id 写入 DOM 再 blur，确保完整 model ID 上屏。
+      // x-effect does not write back the DOM when the input is focused, and does not rerun after blur (m.apiModel has no secondary changes).
+
+      // Therefore, manually write the selected entry.id into the DOM and then blur it to ensure that the complete model ID is displayed on the screen.
+
       queueMicrotask(() => {
         if (document.activeElement instanceof HTMLInputElement) {
           document.activeElement.value = m.apiModel || ''
@@ -858,21 +890,26 @@ export function initApp(Alpine: AlpineType) {
           if (d.type === 'openai-chat' || d.type === 'openai-responses' || d.type === 'anthropic' || d.type === 'gemini')
             lastModel.thinkingLevel = 'medium'
         }
-        // 展开新 model 面板
+        // Expand the new model panel
+
         if (!this.modelExpanded[pid])
           this.modelExpanded[pid] = {}
         this.modelExpanded[pid][lastModel.id] = true
-        // 触发 catalog fuzzy search 自动补全
+        // Trigger catalog fuzzy search auto-completion
+
         queueMicrotask(() => this.searchCatalog(pid, lastModel.id, modelId))
       }
     },
 
-    /** apiModel blur — id 保持不变,不再同步覆盖 */
+    /** apiModel blur — id remains unchanged and will no longer be overwritten synchronously */
+
     syncModelId(_pid: string, _mid: string) {
-      // id 是 addModel 生成的随机值,作为全局唯一 key,不随 apiModel 变化
+      // id is a random value generated by addModel. It is a globally unique key and does not change with apiModel.
+
     },
 
-    /** 获取单个 model 的校验错误 (供模板使用, 避免长表达式) */
+    /** Get the validation error of a single model (for template use, avoid long expressions) */
+
     getModelErrors(pid: string, mid: string): Record<string, string> {
       return this.validate(pid).modelErrors[mid] || {}
     },
@@ -887,7 +924,8 @@ export function initApp(Alpine: AlpineType) {
       return String(n)
     },
 
-    // ── 通信 ──
+    // ── Communication ──
+
     post(type: string, payload?: any) {
       vscode.postMessage({ type, ...payload })
     },
@@ -895,7 +933,8 @@ export function initApp(Alpine: AlpineType) {
 
   Alpine.store('app', store)
 
-  // ── 消息接收 ──
+  // ── Message reception ──
+
   window.addEventListener('message', (ev: MessageEvent) => {
     const msg = ev.data
     const s = Alpine.store('app') as any
@@ -967,6 +1006,7 @@ export function initApp(Alpine: AlpineType) {
     }
   })
 
-  // 通知 extension 就绪
+  // Notify extension is ready
+
   vscode.postMessage({ type: 'ready' })
 }

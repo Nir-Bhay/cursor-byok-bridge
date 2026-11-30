@@ -1,12 +1,17 @@
 /**
  * Remote Compact — OpenAI Responses API /responses/compact
  *
- * 对标 Codex (codex-rs/core/src/compact_remote.rs):
- *   1. 调用 /responses/compact 端点，服务端生成语义摘要
- *   2. 从返回结果中过滤掉所有 tool 相关条目 (对标 should_keep_compacted_history_item)
- *   3. 只保留 user message / assistant message / compaction item
+ * Benchmarking Codex (codex-rs/core/src/compact_remote.rs):
+
+ *   1. Call the /responses/compact endpoint, and the server generates a semantic summary
+
+ *   2. Filter out all tool related items from the returned results (target should_keep_compacted_history_item)
+
+ *   3. Only keep user message / assistant message / compaction item
+
  *
- * 失败时返回 null，由调用方 fallback 到本地摘要。
+ * Returns null on failure, fallback to local digest by caller.
+
  */
 import OpenAI from 'openai'
 import type { ResponseCompactParams, ResponseOutputItem, CompactedResponse } from 'openai/resources/responses/responses'
@@ -71,14 +76,18 @@ export async function tryRemoteCompact(params: {
 }
 
 /**
- * 对标 Codex should_keep_compacted_history_item (compact_remote.rs:205-230)
+ * Benchmarking Codex should_keep_compacted_history_item (compact_remote.rs:205-230)
+
  */
 function shouldKeepCompactedItem(item: ResponseOutputItem): boolean {
-    // assistant message → 保留
+    // assistant message → reserved
+
     if (item.type === 'message') return true
-    // compaction summary → 保留
+    // compaction summary → reserved
+
     if (item.type === 'compaction') return true
-    // 其他 (function_call, function_call_output, reasoning, tool_search 等) → 丢弃
+    // Others (function_call, function_call_output, reasoning, tool_search, etc.) → discard
+
     return false
 }
 

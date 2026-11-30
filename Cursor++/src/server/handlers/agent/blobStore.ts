@@ -1,16 +1,25 @@
 /**
- * Blob Store — Server 端 blob 缓存
+ * Blob Store — Server end blob cache
+
  *
- * 双层存储:
- *   1. 内存 Map (主要路径) — 同步读写，保证 generator/hot path 无阻塞
- *   2. SQLite (持久化) — 异步写入，启动时预热
+ * Double layer storage:
+
+ *   1. Memory Map (main path) - synchronous reading and writing to ensure non-blocking of generator/hot path
+
+ *   2. SQLite (persistence) — asynchronous writing, warm-up at startup
+
  *
- * Server 每次发出 setBlobArgs 时，同时缓存 blob 内容。
- * 下一轮 Client 带回 blob IDs 时，Server 直接从内存缓存读取，
- * 无需通过 getBlobArgs 握手向 Client 取回。
+ * Server caches the blob contents each time it issues setBlobArgs.
+
+ * When the next round of Client brings back blob IDs, the Server reads directly from the memory cache.
+
+ * There is no need to get it back from the Client through the getBlobArgs handshake.
+
  *
- * SSE 降级模式下 getBlobArgs 握手不可靠（Server 无法在 yield 中间等待 Client 回传），
- * 因此 Server 端缓存是必要的。
+ * The getBlobArgs handshake is unreliable in SSE degraded mode (Server cannot wait for Client to return in the middle of yield),
+
+ * Therefore server-side caching is necessary.
+
  */
 import { logger } from '../../logger';
 import { loadPersistedBlob, persistBlob } from '../../database/blobs';
@@ -19,8 +28,10 @@ import { loadPersistedBlob, persistBlob } from '../../database/blobs';
 const blobCache = new Map<string, string>();
 
 /**
- * 同步写内存缓存 + fire-and-forget 持久化到 DB。
- * 调用方无需 await，DB 失败仅记录日志不中断流程。
+ * Synchronous write in-memory cache + fire-and-forget persistence to DB.
+
+ * The caller does not need to wait. If DB fails, it will only be logged and the process will not be interrupted.
+
  */
 export function cacheBlob(blobId: string, blobData: string): void {
     blobCache.set(blobId, blobData);
@@ -30,16 +41,20 @@ export function cacheBlob(blobId: string, blobData: string): void {
 }
 
 /**
- * 同步从内存缓存读取。
- * 若 miss，返回 undefined — 调用方应在进入 hot path 前先调用 warmupBlobsAsync 预热。
+ * Read from memory cache synchronously.
+
+ * If missed, undefined is returned - the caller should call warmupBlobsAsync to warm up before entering the hot path.
+
  */
 export function getCachedBlob(blobId: string): string | undefined {
     return blobCache.get(blobId);
 }
 
 /**
- * 异步预热: 从 DB 加载指定 blobs 到内存缓存。
- * 应在进入 generator/hot path 之前调用一次，确保后续 getCachedBlob 同步命中。
+ * Asynchronous warmup: Load specified blobs from DB to memory cache.
+
+ * It should be called once before entering the generator/hot path to ensure that subsequent getCachedBlob hits synchronously.
+
  */
 export async function warmupBlobsAsync(blobIds: string[]): Promise<void> {
     const missing = blobIds.filter(id => !blobCache.has(id));
@@ -57,7 +72,8 @@ export async function warmupBlobsAsync(blobIds: string[]): Promise<void> {
     }));
 }
 
-/** 从缓存获取多个 blob，返回解码后的 JSON 对象数组 */
+/** Get multiple blobs from the cache and return an array of decoded JSON objects */
+
 export function getCachedBlobsAsMessages(blobIds: string[]): Array<Record<string, unknown>> {
     const messages: Array<Record<string, unknown>> = [];
     if (blobIds.length > 0) {
@@ -80,7 +96,8 @@ export function getCachedBlobsAsMessages(blobIds: string[]): Array<Record<string
     return messages;
 }
 
-/** 清理过期缓存 (简单 LRU，防止内存泄漏) */
+/** Clean up expired cache (simple LRU to prevent memory leaks) */
+
 export function cleanupBlobCache(maxSize = 10000): void {
     if (blobCache.size > maxSize) {
         const keysToDelete = [...blobCache.keys()].slice(0, blobCache.size - maxSize);

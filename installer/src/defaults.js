@@ -1,12 +1,18 @@
 /**
- * Cursor++ 共享默认值
+ * Cursor++ shared default values
+
  *
- * 这些常量是 installer 与 extension server 共同的兜底数据：
- *   - install 时若 ~/.ccursor/{routes,providers}.json 不存在，installer 用这里的值释放
- *   - patcher 注入到 Cursor 进程的代码读 routes.json 失败时也用这里的兜底
- *   - extension server 启动时若 routes.json 缺字段，按这里的默认补齐
+ * These constants are shared data between installer and extension server:
+
+ *   - If ~/.ccursor/{routes,providers}.json does not exist during install, the installer will use the value here to release it.
+
+ *   - When the code injected into the Cursor process by patcher fails to read routes.json, you can also use this guide.
+
+ *   - If there are missing fields in routes.json when the extension server is started, fill them in according to the default here.
+
  *
- * Cursor++/src/server/data/defaults.ts 必须与本文件保持一致。
+ * Cursor++/src/server/data/defaults.ts must be consistent with this file.
+
  */
 
 export const CCURSOR_DIR_NAME = '.ccursor';
@@ -19,11 +25,15 @@ export const DEFAULT_PORT = 39831;
 export const DEFAULT_COLLECTOR_PORT = 14800;
 
 /**
- * BASE_REDIRECT —— 不论 BYOK 开关如何,**永远**生效的劫持白名单。
+ * BASE_REDIRECT - A hijacking whitelist that is **always** effective regardless of the BYOK switch.
+
  *
- * 当前只包含"假装订阅"的 2 个 Stripe profile stub。
- * 这些是无 Cursor 付费账号的用户切到 OFF 模式后,仍然需要 stub 的最小集
- * (让 Cursor 渲染器认为账户是 ultra,不进入付费引导)。
+ * Currently only 2 Stripe profile stubs are included that "pretend to be subscribed".
+
+ * These are the minimum set of stubs that users without Cursor paid accounts still need after switching to OFF mode.
+
+ * (Let the Cursor renderer think the account is ultra and not enter the paid boot).
+
  */
 export const BASE_REDIRECT = [
   'REST:/auth/full_stripe_profile',
@@ -31,42 +41,56 @@ export const BASE_REDIRECT = [
 ];
 
 /**
- * BYOK_REDIRECT —— 仅在 byokMode === 'on' 时追加进生效白名单。
+ * BYOK_REDIRECT - only added to the effective whitelist when byokMode === 'on'.
+
  *
- * 关闭 BYOK 时这些项**必须**移除,让对应请求直通官方:
- *   - 模型列表 / Agent 流 / Bidi 队列: 关 BYOK 后客户端走真 Cursor
- *   - ChatService 摘要: BYOK Agent 流的本地 sqlite 持久化
- *   - 一组整服务 stub: 支撑 BYOK 流程下的账号 / dashboard / serverConfig 假数据
- *     (整服务挂入是为了后续逐方法实装,当前未实装的方法返回 unimplemented)
+ * These items **must** be removed when BYOK is turned off, allowing corresponding requests to go directly to the official:
+
+ *   - Model list/Agent flow/Bidi queue: After BYOK is turned off, the client becomes a real Cursor
+
+ *   - ChatService Summary: Local sqlite persistence for BYOK Agent streams
+
+ *   - A set of complete service stub: supports account/dashboard/serverConfig fake data under BYOK process
+
+ *     (The whole service is hooked up for subsequent method-by-method installation, and methods that are not currently installed return unimplemented)
+
  *
- * 注意 BidiAppend 位于 aiserver.v1 包下, 不是 agent.v1 —— 切记别又写错。
+ * Note that BidiAppend is located under the aiserver.v1 package, not agent.v1 - remember not to write it wrong again.
+
  */
 export const BYOK_REDIRECT = [
-  // ── BYOK 核心 ──
+  // ── BYOK Core ──
+
   'aiserver.v1.AiService/AvailableModels',
   'agent.v1.AgentService/RunSSE',
   'agent.v1.AgentService/UploadConversationBlobs',
   'aiserver.v1.BidiService/BidiAppend',
 
-  // ── 本地摘要持久化(BYOK Agent 配套) ──
+  // ── Local digest persistence (BYOK Agent package) ──
+
   'aiserver.v1.ChatService/GetConversationSummary',
   'aiserver.v1.ChatService/StreamSpeculativeSummaries',
 
-  // ── Rules / Knowledge Base (本地持久化) ──
+  // ── Rules / Knowledge Base (local persistence) ──
+
   'aiserver.v1.AiService/KnowledgeBaseList',
   'aiserver.v1.AiService/KnowledgeBaseAdd',
   'aiserver.v1.AiService/KnowledgeBaseUpdate',
   'aiserver.v1.AiService/KnowledgeBaseRemove',
-  // AiService: 模型/配置端点 — BYOK 拦截返回本地配置,不打官方
+  // AiService: model/configuration endpoint - BYOK interception returns local configuration, no official version
+
   'aiserver.v1.AiService/ServerTime',
   'aiserver.v1.AiService/GetDefaultModel',
   'aiserver.v1.AiService/GetDefaultModelNudgeData',
 
-  // ── BYOK 流程下需要 stub 的服务 ──
+  // ── stub services required under BYOK process ──
+
   'aiserver.v1.AuthService',
-  // AnalyticsService: 遥测上报返空; BootstrapStatsig 不拦截(直通官方拿真实 feature gate 配置)
+  // AnalyticsService: Telemetry report returns empty; BootstrapStatsig does not intercept (directly to the official to get the real feature gate configuration)
+
   'aiserver.v1.AnalyticsService/Batch',
-  // DashboardService: 逐方法挂入 — 未列出的方法 (如 ListMarketplacePlugins) 直接透传官方 API
+  // DashboardService: Hook in method by method - unlisted methods (such as ListMarketplacePlugins) directly pass through the official API
+
   'aiserver.v1.DashboardService/GetPlanInfo',
   'aiserver.v1.DashboardService/GetCurrentPeriodUsage',
   'aiserver.v1.DashboardService/GetTeams',
@@ -77,7 +101,8 @@ export const BYOK_REDIRECT = [
   'aiserver.v1.DashboardService/GetManagedSkills',
   'aiserver.v1.DashboardService/GetTeamAdminSettingsOrEmptyIfNotInTeam',
   'aiserver.v1.DashboardService/GetTeamReposOrEmptyIfNotInTeam',
-  // 3.6 新增: 不带 OrEmpty 后缀的 Team 端点 (非 team 用户打官方返回 unauthenticated 重试风暴)
+  // 3.6 New: Team endpoint without OrEmpty suffix (non-team users return unauthenticated retry storm when calling the official website)
+
   'aiserver.v1.DashboardService/GetTeamAdminSettings',
   'aiserver.v1.DashboardService/GetTeamBackgroundAgentSettings',
   'aiserver.v1.DashboardService/GetTeamRepos',
@@ -92,22 +117,26 @@ export const BYOK_REDIRECT = [
   'aiserver.v1.HealthService',
   'aiserver.v1.InAppAdService',
 
-  // ── BackgroundComposerService (逐方法 stub — 启动轮询 + UI 初始化) ──
+  // ── BackgroundComposerService (method-by-method stub — start polling + UI initialization) ──
+
   'aiserver.v1.BackgroundComposerService/ListBackgroundComposers',
   'aiserver.v1.BackgroundComposerService/GetBackgroundComposerUserSettings',
   'aiserver.v1.BackgroundComposerService/ListTeamEnvironments',
   'aiserver.v1.BackgroundComposerService/ListPersonalEnvironments',
 
-  // ── REST endpoints (BYOK 流程下需要的假账号 stub) ──
+  // ── REST endpoints (fake account stub required under BYOK process) ──
+
   'REST:/auth/has_valid_payment_method',
   'REST:/auth/poll',
   'REST:/auth/logout',
 ];
 
-/** 兼容旧调用: 完整白名单 = BASE + BYOK */
+/** Compatible with old calls: full whitelist = BASE + BYOK */
+
 export const DEFAULT_REDIRECT = [...BASE_REDIRECT, ...BYOK_REDIRECT];
 
-// BYOK 开关: 1 = on (BYOK 启用), 0 = off (走官方)
+// BYOK switch: 1 = on (BYOK enabled), 0 = off (official)
+
 export const DEFAULT_ROUTES = {
   $schemaVersion: 1,
   byokMode: 1,
@@ -117,9 +146,12 @@ export const DEFAULT_ROUTES = {
 };
 
 /**
- * BYOK Provider 兜底常量 — server 读不到文件 / 文件损坏时的 fallback。
- * 不放任何 provider,避免"假装有配置"造成的歧义。
- * 用户通过 Cursor++ 设置面板或直接编辑 ~/.ccursor/providers.json 添加。
+ * BYOK Provider covert constant - fallback when the server cannot read the file/the file is damaged.
+
+ * Do not put any provider to avoid ambiguity caused by "pretending to have configuration".
+
+ * Users add it through the Cursor++ settings panel or directly edit ~/.ccursor/providers.json.
+
  */
 export const DEFAULT_PROVIDERS = {
   $schemaVersion: 1,

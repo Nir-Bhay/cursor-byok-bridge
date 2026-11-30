@@ -12,7 +12,8 @@ const AUTH_KINDS = [
   { value: 'token', label: 'Bearer Token' },
 ]
 
-/** Provider 表单字段 — 在 provider accordion body 内, x-for p 作用域 */
+/** Provider form fields — within provider accordion body, x-for p scope */
+
 export function ProviderFields() {
   return (
     <>
@@ -27,10 +28,10 @@ export function ProviderFields() {
         <div class="err" x-show="$store.app.validate(p.id).errors.name" x-text="$store.app.validate(p.id).errors.name"></div>
       </div>
       {/*
-        Type + Auth Kind 行:
-          - Anthropic 同时支持 x-api-key 和 Bearer token, 显示下拉
-          - openai-chat / openai-responses / gemini 只有 apiKey, Auth Kind 字段隐藏,
-            Type 下拉占满整行
+        Type + Auth Kind OK:
+          - Anthropic Supports both x-api-key and Bearer token, display drop-down
+          - openai-chat / openai-responses / gemini Only apiKey, Auth Kind fields are hidden,
+            Type The dropdown fills the entire row
       */}
       <div class="field-row" x-show="$store.app.getDraft(p.id).type === 'anthropic'">
         <div class="field">

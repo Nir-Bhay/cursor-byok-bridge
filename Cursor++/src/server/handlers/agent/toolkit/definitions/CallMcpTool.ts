@@ -3,21 +3,31 @@ import { obj, str } from '../shared';
 import type { ToolRegistryEntry } from '../types';
 
 /**
- * CallDynamicTool — 按 namespace + toolName 调用 dynamic namespace 里的工具
+ * CallDynamicTool — press namespace + toolName to call the tool in the dynamic namespace
+
  *
- * 两种使用形态:
+ * Two forms of use:
+
  *
- * 1. **逐工具注册 (legacy)**: 客户端把每个 MCP 工具作为独立 LLM 工具下发
- *    (requestContext.tools[]),LLM 直接按工具名调用,由 resolveToolCall 依
- *    availableMcpTools 路由到 mcpToolCall。此时本工具不必对 LLM 可见。
+ * 1. **Tool-by-tool registration (legacy)**: The client delivers each MCP tool as an independent LLM tool
+
+ *    (requestContext.tools[]), LLM is called directly by the tool name, based on resolveToolCall
+
+ *    availableMcpTools is routed to mcpToolCall. The tool does not need to be visible to LLM at this time.
+
  *
- * 2. **dynamic namespace 模式 (Cursor 3.15.6)**: 第三方 MCP 工具不再进扁平
- *    tools[],而是收进 namespace。LLM 先用 GetDynamicTools 取得 schema,
- *    再用本工具调用。实测官方 LLM 侧工具名为 CallDynamicTool,参数
+ * 2. **dynamic namespace mode (Cursor 3.15.6)**: Third-party MCP tools no longer flatten
+
+ *    tools[], but included in namespace. LLM first uses GetDynamicTools to obtain the schema,
+
+ *    Then use this tool to call. The measured official LLM side tool is called CallDynamicTool, and the parameters
+
  *    namespace / toolName / arguments (analysis/mcp-dynamic-tools.md)。
  *
- * 历史遗留: 旧版本(及本项目早期实现)用名 CallMcpTool、参数 server;
- * 两者都保留为别名,避免会话中途升级时正在进行的调用失配。
+ * Historical legacy: The old version (and early implementation of this project) used the name CallMcpTool and the parameter server;
+
+ * Both are retained as aliases to avoid mismatching of ongoing calls if the session is upgraded midway.
+
  */
 
 const DESCRIPTION = `Invoke a single tool from a dynamic namespace (e.g. an MCP server).

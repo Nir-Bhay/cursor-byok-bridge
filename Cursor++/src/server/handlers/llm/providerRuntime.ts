@@ -61,7 +61,8 @@ export interface ProviderRuntime {
     contextTokenLimit: number;
     prepareConversation(messages: LLMMessage[]): PreparedProviderConversation;
     prepareStreamRequest(messages: LLMMessage[], extraTools?: LLMTool[], maxTokens?: number, mode?: string, thinkingOverride?: { thinking?: boolean, level?: string, budget?: number }, conversationId?: string, isSubagent?: boolean, fastOverride?: boolean, disabledTools?: Set<string>, contextTokenLimitOverride?: number, builtinToolsOverride?: LLMTool[]): PreparedProviderRequest;
-    /** 模型配置的最大输出 token 数 */
+    /** The maximum number of output tokens configured by the model */
+
     maxOutputTokens: number;
     listRuntimeTools(extraTools?: LLMTool[], mode?: string, isSubagent?: boolean, disabledTools?: Set<string>, builtinToolsOverride?: LLMTool[]): LLMTool[];
     createRoundContext(): ProviderRoundContext;
@@ -69,9 +70,12 @@ export interface ProviderRuntime {
 }
 
 /**
- * Provider SDK 实例缓存 — 按 ProviderEntry.id 维度复用 client。
- * 同一个 entry 的多次解析共享一个 client; 编辑 providers.json 后通过
- * resetProviderInstanceCache() 重置 (目前仅在测试用,生产期可加 watch 自动重置)。
+ * Provider SDK instance cache - reuse clients by ProviderEntry.id dimension.
+
+ * Multiple parsing of the same entry shares a client; edit providers.json and pass
+
+ * resetProviderInstanceCache() reset (currently only used for testing, watch can be added to automatically reset during production).
+
  */
 const providerInstances = new Map<string, LLMProvider>();
 
@@ -141,7 +145,8 @@ export function resolveProviderRuntime(modelId: string): ProviderRuntime {
     };
     const listRuntimeTools = (extraTools: LLMTool[] = [], mode?: string, isSubagent = false, disabledTools?: Set<string>, builtinToolsOverride?: LLMTool[]): LLMTool[] => {
         let builtins = builtinToolsOverride ?? promptProfile.toolCatalog.listBuiltins();
-        // disabledTools 表示内置功能开关/动态隐藏集合；不能误删同名的外部 MCP 工具。
+        // disabledTools represents the built-in function switch/dynamic hiding collection; external MCP tools with the same name cannot be deleted by mistake.
+
         if (disabledTools && disabledTools.size > 0)
             builtins = builtins.filter(tool => !disabledTools.has(tool.name));
         const all = [...builtins, ...extraTools];
@@ -160,19 +165,23 @@ export function resolveProviderRuntime(modelId: string): ProviderRuntime {
         prepareConversation,
         prepareStreamRequest(messages: LLMMessage[], extraTools: LLMTool[] = [], maxTokens = resolved.noMaxTokens ? undefined : resolved.maxOutputTokens, mode?: string, thinkingOverride?: { thinking?: boolean, level?: string, budget?: number }, conversationId?: string, isSubagent = false, fastOverride?: boolean, disabledTools?: Set<string>, contextTokenLimitOverride?: number, builtinToolsOverride?: LLMTool[]): PreparedProviderRequest {
             const conversation = prepareConversation(messages);
-            // 客户端运行时参数覆盖静态配置 (undefined = 不覆盖, 保留 providers.json 值)
+            // Client runtime parameters override static configuration (undefined = not overridden, retain providers.json value)
+
             const thinking = thinkingOverride?.thinking ?? resolved.thinking;
-            // Level 和 Budget 互斥: 客户端如果指定了其中一个,另一个必须清除
+            // Level and Budget are mutually exclusive: if the client specifies one, the other must be cleared
+
             let thinkingLevel = (thinkingOverride?.level as LLMStreamRequest['thinkingLevel']) ?? resolved.thinkingLevel;
             let thinkingBudgetTokens = thinkingOverride?.budget ?? resolved.thinkingBudgetTokens;
             if (thinkingLevel && thinkingBudgetTokens) {
                 thinkingBudgetTokens = undefined;
             }
-            // 只要开启了 thinking 但未配 level/budget, 自动兜底默认档位 (避免崩溃中断对话)
+            // As long as thinking is enabled but level/budget is not configured, the default level will be automatically used (to avoid crashes and interruptions in conversations)
+
             if (thinking && !thinkingLevel && !thinkingBudgetTokens) {
                 thinkingLevel = resolved.provider === 'anthropic' ? 'high' : 'medium';
             }
-            // 后端校验: thinking 配置合规性
+            // Backend validation: thinking configuration compliance
+
             if (thinking) {
                 if (!thinkingLevel && thinkingBudgetTokens !== undefined) {
                     if (thinkingBudgetTokens < 1024) {
@@ -195,8 +204,10 @@ export function resolveProviderRuntime(modelId: string): ProviderRuntime {
                     }
                 }
             }
-            // fast override: clientFast 覆盖静态 fastMode 配置
-            // 非 Anthropic: fastOverride=false 必须清掉静态 serviceTier, 否则 picker 关 Fast 后仍发 priority
+            // fast override: clientFast overrides static fastMode configuration
+
+            // Non-Anthropic: fastOverride=false must clear the static serviceTier, otherwise the picker will still send priority after turning off Fast
+
             const effectiveFast = fastOverride ?? !!resolved.serviceTier
             const serviceTier = resolved.provider !== 'anthropic'
                 ? (effectiveFast ? 'priority' as const : undefined)
@@ -210,8 +221,10 @@ export function resolveProviderRuntime(modelId: string): ProviderRuntime {
                 base.push('fast-mode-2026-02-01')
               if (fastOverride === false)
                 base = base.filter(b => !b.startsWith('fast-mode'))
-              // 客户端 context 轴选 ≥1M 时动态补 1M beta (静态 mapper 只看顶层 contextTokenLimit)。
-              // 只补不删: 输入 ≤200K 时该 beta 无副作用, 移除反而会让超 200K 的输入被 API 拒绝
+              // When the client context axis selection is ≥1M, 1M beta is dynamically added (static mapper only looks at the top-level contextTokenLimit).
+
+              // Only complement and not delete: When the input is ≤200K, the beta has no side effects. Removing it will cause the input exceeding 200K to be rejected by the API.
+
               if (effectiveContextLimit >= 1_000_000 && !base.some(b => b.startsWith('context-1m')))
                 base.push('context-1m-2025-08-07')
               return base

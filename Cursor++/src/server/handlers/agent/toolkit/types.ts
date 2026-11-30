@@ -8,8 +8,10 @@ export interface ToolExecBuildOptions {
 }
 
 /**
- * Provider 族 — 将 4 种 ProviderType 归约为 3 种工具目录。
- * openai-chat 与 openai-responses 共享同一套工具定义。
+ * Provider family - reduces 4 ProviderTypes into 3 tool catalogs.
+
+ * openai-chat and openai-responses share the same set of tool definitions.
+
  */
 export type ProviderFamily = 'anthropic' | 'openai' | 'gemini';
 
@@ -24,29 +26,38 @@ export function toProviderFamily(pt: ProviderType): ProviderFamily {
 }
 
 /**
- * Cursor Agent 交互模式 — 决定暴露哪些工具给 LLM。
- * 客户端通过 AGENT_MODE_* 枚举传入，这里归约为小写。
+ * Cursor Agent interaction mode — determines which tools are exposed to LLM.
+
+ * The client passes it in through the AGENT_MODE_* enumeration, which is reduced to lowercase here.
+
  */
 export type CursorAgentMode = 'agent' | 'ask' | 'plan' | 'debug';
 
 /**
- * 模式工具集差异规则:
+ * Pattern toolset difference rules:
+
  *
- *   Agent (基准): 完整工具集
- *   Ask:          移除写入工具 + SwitchMode (双重保障: 工具层面 + system_reminder)
+ *   Agent (baseline): Complete toolset
+
+ *   Ask: Remove writing tool + SwitchMode (double protection: tool level + system_reminder)
+
  *   Plan:         Agent + CreatePlan
  *   Debug:        Agent - SwitchMode
  *
- * 交叉核对 (cursor_prompt/ OAI + analysis/prompts/ Anthropic 提取):
- *   官方 Ask 保留了写入工具(只靠 system_reminder 约束),但 BYOK 选择
- *   更严格的设计: 工具层面也移除,防止 LLM 无视指令。
+ * Cross check (cursor_prompt/ OAI + analysis/prompts/ Anthropic extraction):
+
+ *   The official Ask retains the writing tool (relying only on system_reminder constraints), but the BYOK option
+
+ *   Stricter design: The tool level is also removed to prevent LLM from ignoring instructions.
+
  */
 const ASK_MODE_EXCLUDED_TOOLS = new Set([
     'Edit', 'Write', 'Delete', 'Task',
     'EditNotebook', 'GenerateImage', 'SwitchMode',
 ]);
 
-// updateCurrentStep 只在子代理中可用 — 主代理/Plan/Debug 不需要向 parent 汇报进度
+// updateCurrentStep is only available in subagents - the master agent/Plan/Debug does not need to report progress to the parent
+
 const SUBAGENT_ONLY_TOOLS = new Set([
     'updateCurrentStep',
 ]);
@@ -60,7 +71,7 @@ export function filterToolsForMode(tools: LLMTool[], mode: string, isSubagent = 
         case 'debug':
             return filtered.filter(t => t.name !== 'SwitchMode' && t.name !== 'CreatePlan');
         case 'plan':
-            return filtered; // 完整工具集含 CreatePlan + SwitchMode
+            return filtered; // Complete toolset including CreatePlan + SwitchMode
         case 'agent':
         default:
             return filtered.filter(t => t.name !== 'CreatePlan');
@@ -69,14 +80,18 @@ export function filterToolsForMode(tools: LLMTool[], mode: string, isSubagent = 
 
 export interface ToolRegistryEntry {
     canonicalName: string;
-    /** 所有 provider 可能使用的工具名。LLM 回调时用 findToolByAlias() 匹配。 */
+    /** Tool names that may be used by all providers. Use findToolByAlias() for LLM callback matching. */
+
     aliases: string[];
     cursorToolType: string;
     execArgsType: string | null;
     /**
-     * 按 provider 族分化的 LLM 工具定义。
-     * 包含该工具面向 LLM 的 name / description / inputSchema。
-     * 未列出的 provider 族不会暴露此工具。
+     * LLM tool definition differentiated by provider family.
+
+     * Contains the tool's name / description / inputSchema for LLM.
+
+     * Provider families that are not listed will not expose this tool.
+
      */
     llmToolByProvider: Partial<Record<ProviderFamily, LLMTool>>;
     buildStartedArgs?: (

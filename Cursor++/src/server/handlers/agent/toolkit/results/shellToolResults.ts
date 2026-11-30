@@ -2,23 +2,33 @@ import { shellWorkingDirectoryArg } from '../pathUtils';
 import { envelope, num, obj, str, truncate, type ToolResultEnvelope } from './shared';
 
 /**
- * Shell 输出截断阈值 — 对齐 cursor-agent-exec 的 `co` 累加器 (main.unminify.js:192898)。
+ * Shell output truncation threshold — align cursor-agent-exec's `co` accumulator (main.unminify.js:192898).
+
  *
- * 官方策略 (ao = 1e4):
- *   合并输出 <= 10000 字符 → interleaved_output 给全文,不填截断字段
- *   合并输出 >  10000 字符 → interleaved_output 置空,改填
- *       output_head   前 5000 字符
- *       output_tail   后 5000 字符
+ * Official strategy (ao = 1e4):
+
+ *   Merged output <= 10000 characters → interleaved_output for full text, no truncation fields filled in
+
+ *   Combined output > 10000 characters → interleaved_output Leave blank and change to fill in
+
+ *       output_head first 5000 characters
+
+ *       output_tail last 5000 characters
+
  *       elided_chars  totalChars - 10000
- *   stdout / stderr 各自始终填充,上限 1 MB (Cn = 1048576)。
+ *   stdout / stderr are always filled each, up to an upper limit of 1 MB (Cn = 1048576).
+
  *
- * 我们在 shell stream 路径上自行累加 stdout/stderr,因此需要复刻同一套策略,
- * 否则长输出会把 1 MB 原文喂进上下文,且朴素头部截断会丢掉尾部报错。
+ * We accumulate stdout/stderr on the shell stream path by ourselves, so we need to copy the same set of policies.
+
+ * Otherwise, long output will feed 1 MB of original text into the context, and simple header truncation will discard the tail and report an error.
+
  */
 const SHELL_OUTPUT_FULL_MAX = 10000;
 const SHELL_OUTPUT_SIDE = 5000;
 
-/** 按官方阈值计算截断三元组;未超阈值返回 undefined (此时应给全文)。 */
+/** Calculate the truncated triplet according to the official threshold; return undefined if it does not exceed the threshold (the full text should be given at this time). */
+
 function buildOutputTruncation(combined: string): { outputHead: string; outputTail: string; elidedChars: number } | undefined {
     if (combined.length <= SHELL_OUTPUT_FULL_MAX) return undefined;
     return {
@@ -39,9 +49,12 @@ export function buildShellToolResult(
         rejected?: { reason?: string };
         permissionDenied?: { command?: string; workingDirectory?: string; error?: string };
         /**
-         * 命令转后台 (ShellStreamBackgrounded)。执行侧(cursor-agent-exec)在超时/用户请求时
-         * 把 shell 转后台并回报 shellId/pid/msToWait/reason; server 据此构造"已转后台"结果,
-         * 而非误把片段输出 + exitCode=0 当成功。
+         * Command goes to background (ShellStreamBackgrounded). Execution side (cursor-agent-exec) upon timeout/user request
+
+         * Transfer the shell to the background and report shellId/pid/msToWait/reason; the server constructs the "transferred to the background" result based on this,
+
+         * Instead of mistaking the fragment output + exitCode=0 as success.
+
          */
         backgrounded?: {
             shellId: number;
@@ -60,9 +73,12 @@ export function buildShellToolResult(
         const command = str(input.command);
         const workingDirectory = str(state.cwd, shellWorkingDirectoryArg(input));
         const combined = `${state.stdout}${state.stderr}`;
-        // ShellSuccess 携带 shell_id(9) / pid(13) / ms_to_wait(15?) / background_reason(14)。
-        // 这里按 success case 落盘,文本侧(buildShellToolResultText)依 shellId 识别后台态并复刻
-        // 客户端 kZ 的 "moved to background" 措辞。
+        // ShellSuccess carries shell_id(9) / pid(13) / ms_to_wait(15?) / background_reason(14).
+
+        // Here, press the success case to download the disk. The text side (buildShellToolResultText) identifies the background state according to the shellId and reproduces it.
+
+        // Client kZ's "moved to background" wording.
+
         return {
             result: {
                 case: 'success',
@@ -100,7 +116,8 @@ export function buildShellToolResult(
     const workingDirectory = str(state.cwd, shellWorkingDirectoryArg(input));
     const combined = `${state.stdout}${state.stderr}`;
 
-    // 超阈值时 output(interleaved) 置空、改填 head/tail/elided,与官方 co 累加器一致。
+    // When the threshold is exceeded, output(interleaved) is left blank and filled with head/tail/elided, which is consistent with the official co accumulator.
+
     const truncation = buildOutputTruncation(combined);
 
     if (state.exitCode === 0) {
@@ -153,11 +170,13 @@ export function normalizeShellToolResult(
             exitCode: num(value.exitCode) | 0,
             ...(value.localExecutionTimeMs !== undefined ? { localExecutionTimeMs: num(value.localExecutionTimeMs) } : {}),
             ...(typeof value.interleavedOutput === 'string' ? { interleavedOutput: value.interleavedOutput } : {}),
-            // 输出截断三元组 (客户端 > 10000 字符时下发),文本侧据此复刻 head/tail 渲染。
+            // Output the truncated triplet (issued when the client > 10000 characters), and the text side will reproduce the head/tail rendering accordingly.
+
             ...(typeof value.outputHead === 'string' ? { outputHead: value.outputHead } : {}),
             ...(typeof value.outputTail === 'string' ? { outputTail: value.outputTail } : {}),
             ...(value.elidedChars !== undefined ? { elidedChars: num(value.elidedChars) } : {}),
-            // 后台态字段透传(命令转后台时由 buildShellToolResult 填入),供文本侧识别并复刻 kZ 提示。
+            // The background status field is transparently transmitted (filled in by buildShellToolResult when the command is transferred to the background) for the text side to recognize and copy the kZ prompt.
+
             ...(value.shellId !== undefined ? { shellId: num(value.shellId) } : {}),
             ...(value.pid !== undefined ? { pid: num(value.pid) } : {}),
             ...(value.msToWait !== undefined ? { msToWait: num(value.msToWait) } : {}),
@@ -179,15 +198,21 @@ export function normalizeShellToolResult(
 }
 
 /**
- * 复刻客户端 kZ (main.unminify.js:123910) 的"已转后台"提示文本。
+ * Replicate the "Transferred to background" prompt text of client kZ (main.unminify.js:123910).
+
  *
- * 客户端原文 (3.5.38):
+ * Original client text (3.5.38):
+
  *   USER_REQUEST: "The user manually backgrounded the command after {msToWait}ms."
- *   有 msToWait : "The command did not complete in {msToWait}ms and was sent to the background.\n"
- *   兜底       : "Command exceeded block_until_ms and was moved to background.\n\n"
- *   随后附 "Output before backgrounding" + "Shell ID: {id}\n" + 可选 "PID: {pid}\n"
+ *   There is msToWait: "The command did not complete in {msToWait}ms and was sent to the background.\n"
+
+ *   Bottom line: "Command exceeded block_until_ms and was moved to background.\n\n"
+
+ *   Followed by "Output before backgrounding" + "Shell ID: {id}\n" + optional "PID: {pid}\n"
+
  *   + "Output will continue to be written to {path}. Don't mention Shell ID to the user."
- *   其中 path = {terminalsFolder}/{shellId}.txt (terminalsFolder 即终端文件目录)。
+ *   Where path = {terminalsFolder}/{shellId}.txt (terminalsFolder is the terminal file directory).
+
  */
 function buildBackgroundedText(value: Record<string, unknown>): string {
     const shellId = num(value.shellId);
@@ -222,7 +247,8 @@ export function buildShellToolResultText(
     value: Record<string, unknown>,
     input: Record<string, unknown>,
 ): string {
-    // 后台态: success case 但携带 shellId(命令已转后台,而非真正完成)。
+    // Background status: success case but carries shellId (the command has been transferred to the background, not actually completed).
+
     if (resultCaseName === 'success' && value.shellId !== undefined) {
         return buildBackgroundedText(value);
     }
@@ -231,8 +257,10 @@ export function buildShellToolResultText(
         const tail = str(value.outputTail);
         const elided = num(value.elidedChars);
 
-        // 截断态: 优先用官方 head/tail 表示。朴素的头部截断会丢掉尾部,
-        // 而编译/测试类命令的报错通常正在尾部。
+        // Truncated state: priority is given to the official head/tail representation. Simple head truncation will lose the tail,
+
+        // The error reported for compilation/testing commands is usually at the end.
+
         if (head || tail) {
             return [
                 `command: ${str(value.command, str(input.command))}`,

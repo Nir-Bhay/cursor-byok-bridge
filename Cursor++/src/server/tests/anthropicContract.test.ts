@@ -11,7 +11,7 @@ it('accepts tool_result-first combined user message after tool_use', () => {
     {
       role: 'assistant',
       content: [
-        { type: 'text', text: '我先查一下。' },
+        { type: 'text', text: 'Let me check first.' },
         { type: 'tool_use', id: 'tool-1', name: 'Read', input: { path: 'a.md' } },
       ],
     },
@@ -19,7 +19,7 @@ it('accepts tool_result-first combined user message after tool_use', () => {
       role: 'user',
       content: [
         { type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' },
-        { type: 'text', text: '继续' },
+        { type: 'text', text: 'continue' },
       ],
     },
   ]
@@ -33,7 +33,7 @@ it('rejects assistant text after tool_use', () => {
       role: 'assistant',
       content: [
         { type: 'tool_use', id: 'tool-1', name: 'Read', input: { path: 'a.md' } },
-        { type: 'text', text: '这段文本不应出现在 tool_use 后' },
+        { type: 'text', text: 'This text should not appear after tool_use' },
       ],
     },
     {
@@ -56,7 +56,7 @@ it('rejects non-tool_result content appearing before a required tool_result pref
     {
       role: 'user',
       content: [
-        { type: 'text', text: '我先说一句话' },
+        { type: 'text', text: 'Let me say something first' },
         { type: 'tool_result', tool_use_id: 'tool-1', content: 'ok' },
       ],
     },
@@ -91,7 +91,7 @@ it('accepts multiple tool_results followed by user text when the tool_result pre
     {
       role: 'assistant',
       content: [
-        { type: 'text', text: '先跑两个工具。' },
+        { type: 'text', text: 'Run two tools first.' },
         { type: 'tool_use', id: 'tool-A', name: 'Read', input: { path: 'a.md' } },
         { type: 'tool_use', id: 'tool-B', name: 'Grep', input: { path: '.' } },
       ],
@@ -101,7 +101,7 @@ it('accepts multiple tool_results followed by user text when the tool_result pre
       content: [
         { type: 'tool_result', tool_use_id: 'tool-A', content: 'read ok' },
         { type: 'tool_result', tool_use_id: 'tool-B', content: 'grep ok' },
-        { type: 'text', text: '继续分析这些结果' },
+        { type: 'text', text: 'Continue analyzing these results' },
       ],
     },
   ]
@@ -114,7 +114,7 @@ it('anthropic state strategy keeps canonical tool messages in tool_use order, an
     {
       role: 'assistant',
       content: [
-        { type: 'text', text: '先跑两个工具。' },
+        { type: 'text', text: 'Run two tools first.' },
         { type: 'tool_use', id: 'tool-A', name: 'Read', input: { path: 'a.md' } },
         { type: 'tool_use', id: 'tool-B', name: 'Grep', input: { path: '.' } },
       ],

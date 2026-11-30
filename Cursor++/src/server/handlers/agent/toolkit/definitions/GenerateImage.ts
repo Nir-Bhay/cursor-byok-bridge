@@ -144,7 +144,8 @@ export const GenerateImageTool: ToolRegistryEntry = {
     canonicalName: 'GenerateImage',
     aliases: ['GenerateImage'],
     cursorToolType: 'generateImageToolCall',
-    // 官方: 通过 writeArgs exec 写入生成的图片文件
+    // Official: Write the generated image file through writeArgs exec
+
     execArgsType: 'writeArgs',
     llmToolByProvider: {
         anthropic: ANTHROPIC,

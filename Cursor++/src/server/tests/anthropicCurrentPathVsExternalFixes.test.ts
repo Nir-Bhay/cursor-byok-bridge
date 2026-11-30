@@ -3,15 +3,22 @@ import { expect, it } from 'vitest'
 import { anthropicStateStrategy } from '../handlers/llm/stateStrategy'
 
 /**
- * 这个测试文件的目的：
- * 把当前 Cursor++ Anthropic 路径，与 Roo/Vercel 两类修复点区分开。
+ * The purpose of this test file:
+
+ * Distinguish the current Cursor++ Anthropic path from the Roo/Vercel repair points.
+
  *
- * - Vercel #8474 关注：同一个 user message 内，tool_result 与 user text 混合时，
- *   tool_result 必须排在前面。
- * - Roo #11806 关注：多个 tool_result 可能按“完成顺序”而不是“tool_use 顺序”进入同一条 user message。
+ * - Vercel #8474 Attention: When tool_result and user text are mixed in the same user message,
+
+ *   tool_result must come first.
+
+ * - Roo #11806 Concern: Multiple tool_results may enter the same user message in "completion order" instead of "tool_use order".
+
  *
- * 当前 Cursor++ 路径已切到 canonical transcript：flush 阶段先写 role=tool，
- * Anthropic 专属的 user.tool_result[] 聚合延后到 transformMessages(..., 'anthropic') 编译时进行。
+ * The current Cursor++ path has been switched to the canonical transcript: flush stage. First write role=tool.
+
+ * Anthropic-specific user.tool_result[] aggregation is deferred to transformMessages(..., 'anthropic') at compile time.
+
  */
 
 function makeToolResult(toolUseId: string, toolName: string, content: string): LLMToolResultBlock {

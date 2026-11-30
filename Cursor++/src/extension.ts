@@ -18,7 +18,8 @@ import { startUpdateCheck, stopUpdateCheck } from './update-check'
 let outputChannel: vscode.LogOutputChannel
 let statusBarItem: vscode.StatusBarItem
 
-// 窗口标识 — 从 VSCODE_PROCESS_TITLE 的 [N-M] 提取, 提前声明供 initLogFilePath 读取
+// Window ID — extracted from [N-M] of VSCODE_PROCESS_TITLE, declared ahead of time for initLogFilePath to read
+
 let myWindowId: number | null = null
 
 type SseLogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
@@ -26,12 +27,17 @@ interface SseLogEntry { level: SseLogLevel, msg: string }
 
 // ── File Logger ──────────────────────────────────────────────────
 //
-// Per-window 日志文件: 每个 Cursor 窗口实例写自己独立的文件,
-// 避免多实例并发写冲突。开关状态存 globalState (per-instance debug 偏好,
-// 不应跨实例同步)。
+// Per-window log file: Each Cursor window instance writes its own independent file,
+
+// Avoid concurrent write conflicts among multiple instances. Switch state is stored in globalState (per-instance debug preference,
+
+// should not be synchronized across instances).
+
 //
-// 文件路径: ~/.ccursor/logs/${windowId}-${workspace}.log
-// 懒初始化: 只在首次写入时创建 writeStream 和 logs 目录
+// File path: ~/.ccursor/logs/${windowId}-${workspace}.log
+
+// Lazy initialization: writeStream and logs directories are only created on first write
+
 //
 const GLOBAL_STATE_FILE_LOG_KEY = 'cursor2plus.fileLogEnabled'
 
@@ -77,7 +83,8 @@ function formatFileLogLine(entry: SseLogEntry): string {
   return `${ts} [${entry.level}] ${entry.msg}\n`
 }
 
-/** 单一写入入口 — 所有 log 都走这里, 保证 Output Channel 和文件同步 */
+/** Single writing entry - all logs go here to ensure synchronization between Output Channel and files */
+
 function writeToChannel(entry: SseLogEntry) {
   switch (entry.level) {
     case 'trace':
@@ -108,7 +115,8 @@ function writeToChannel(entry: SseLogEntry) {
   }
 }
 
-/** 语义化包装: 替代直接 outputChannel.info/warn/error 调用, 走统一文件写入 */
+/** Semantic packaging: instead of directly calling outputChannel.info/warn/error, use unified file writing */
+
 function log(level: SseLogLevel, msg: string): void {
   writeToChannel({ level, msg })
 }
@@ -137,7 +145,8 @@ function setupSupermarkdownNativeTip(): void {
   })
 }
 
-/** 切换文件日志开关, 落盘到 globalState, 同步到 state (UI 显示) */
+/** Switch the file log switch, move to globalState, and synchronize to state (UI display) */
+
 async function toggleFileLog(context: vscode.ExtensionContext): Promise<void> {
   fileLogEnabled = !fileLogEnabled
   await context.globalState.update(GLOBAL_STATE_FILE_LOG_KEY, fileLogEnabled)
@@ -157,7 +166,8 @@ async function toggleFileLog(context: vscode.ExtensionContext): Promise<void> {
   setFileLogState(fileLogEnabled, logFilePath)
 }
 
-/** 在 VS Code 里打开当前实例的日志文件 */
+/** Open the log file of the current instance in VS Code */
+
 async function openLogFile(): Promise<void> {
   if (!logFilePath || !existsSync(logFilePath)) {
     vscode.window.showWarningMessage('Cursor++ log file does not exist yet. Enable file logging first.')
@@ -167,7 +177,8 @@ async function openLogFile(): Promise<void> {
   await vscode.window.showTextDocument(doc)
 }
 
-// ── 窗口标识 (从 VSCODE_PROCESS_TITLE 解析) —— myWindowId 声明在文件头部 ──
+// ── Window ID (parsed from VSCODE_PROCESS_TITLE) ─ myWindowId is declared in the file header ──
+
 const RE_WINDOW_ID = /\[(\d+)-\d+\]/
 
 function parseWindowId(): number | null {
@@ -176,7 +187,8 @@ function parseWindowId(): number | null {
   return m ? Number.parseInt(m[1], 10) : null
 }
 
-// ── SSE 日志订阅 + Server Takeover ──
+// ── SSE log subscription + Server Takeover ──
+
 let sseRequest: http.ClientRequest | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null
 let takeoverInProgress = false
@@ -241,7 +253,7 @@ function disconnectLogStream() {
 
 async function onSseDisconnect() {
   if (getState().server === 'local')
-    return // owner 自己关闭,不需要接管
+    return // The owner closes itself and does not need to take over
   const cfg = getServerConfig()
   const probe = await probeByokServer(cfg.host, cfg.port)
   if (probe.kind === 'byok') {
@@ -272,8 +284,8 @@ async function attemptTakeover() {
   try {
     await new Promise(r => setTimeout(r, 200 + Math.random() * 600))
     if (getState().server === 'local')
-      return // 等待期间已被接管
-    await refreshState() // 刷新缓存状态: remote → offline
+      return // Has been taken over while waiting
+    await refreshState() // Refresh cache status: remote → offline
     await doStartServer()
     await refreshState()
     renderStatusBar()
@@ -328,22 +340,30 @@ function stopHeartbeat() {
   }
 }
 
-// ── 状态栏渲染 ──
+// ── Status bar rendering ──
+
 //
-// 复合状态: 同时显示 server 进程状态 + BYOK Mode 开关
-//   - 前缀 codicon (✓ / ○) → server 进程状态 (复用旧的语义)
-//   - 后缀 ◉ / ○ → BYOK Mode 开/关
-//   - 整体颜色: BYOK off 时给警告色提示
+// Composite status: Display server process status + BYOK Mode switch at the same time
+
+//   - prefix codicon (✓ / ○) → server process status (reuse old semantics)
+
+//   - Suffix ◉ / ○ → BYOK Mode on/off
+
+//   - Overall color: Warning color prompt when BYOK off
+
 //
-// 点击 → toggle BYOK Mode (非 server)。Server 启停走命令面板/侧边栏。
+// Click → toggle BYOK Mode (non-server). Server start/stop command panel/sidebar.
+
 
 function renderStatusBar() {
   const s = getState()
 
-  // server 状态前缀 codicon: ✓ on / ✗ offline (close 是 × 不是字母 x)
+  // server status prefix codicon: ✓ on / ✗ offline (close is × not the letter x)
+
   const serverIcon = s.server === 'offline' ? '$(close)' : '$(check)'
 
-  // 主 tooltip 行 — 保留旧 Server 描述形态
+  // Main tooltip row - retains old Server description form
+
   const src = s.server === 'local' ? 'this instance' : 'another instance'
   const serverTip = s.serverIssue === 'port_occupied'
     ? `Cursor++ — port ${s.port} is occupied by another process`
@@ -351,7 +371,8 @@ function renderStatusBar() {
       ? 'Cursor++ — Server offline'
       : `Cursor++ — Server :${s.port} (${src})`
 
-  // BYOK mode 后缀 + tooltip 行
+  // BYOK mode suffix + tooltip line
+
   const byokGlyph = s.byokMode ? '◉' : '○'
   const byokTip = s.byokMode
     ? 'BYOK ON — using local providers.json'
@@ -362,7 +383,8 @@ function renderStatusBar() {
   statusBarItem.backgroundColor = s.byokMode
     ? undefined
     : new vscode.ThemeColor('statusBarItem.warningBackground')
-  // 携带目标值 (按当前显示状态取反) 而非翻转: 同一次点击被重复处理时结果不变
+  // Carry the target value (inverted according to the current display state) instead of flipping: the result remains unchanged when the same click is processed repeatedly
+
   statusBarItem.command = {
     title: 'Toggle BYOK Mode',
     command: 'cursor2plus.setByokMode',
@@ -371,8 +393,10 @@ function renderStatusBar() {
 }
 
 /**
- * BYOK 开关的统一执行入口 (状态栏 / 侧边栏 / 命令面板)。
- * 只有状态实际变化时才推送路由、刷新模型列表、弹出提示; 重复请求为空操作。
+ * Unified execution entrance for BYOK switch (status bar/sidebar/command panel).
+
+ * Only when the status actually changes will the route be pushed, the model list refreshed, and the prompt popped up; repeated requests are empty operations.
+
  */
 async function applyByokRequest(target: ByokMode | 'toggle', source: string): Promise<void> {
   const { routes: next, changed } = await requestByokMode(target, source)
@@ -380,12 +404,17 @@ async function applyByokRequest(target: ByokMode | 'toggle', source: string): Pr
   renderStatusBar()
   if (!changed)
     return
-  // 1. 推送 redirect 列表变更到 renderer — inject-patch 的 fetch wrapper
-  //    安装时写死了 _restPaths, 切 OFF 后 /auth/poll 仍被拦截导致登录中断,
-  //    必须通过 SSE 推送新列表让 renderer 热更新 (REST + ConnectRPC 规则)。
+  // 1. Push redirect list changes to renderer — fetch wrapper of inject-patch
+
+  //    _restPaths is programmed hard during installation. After turning OFF, /auth/poll is still intercepted, causing login interruption.
+
+  //    New lists must be pushed via SSE for renderer hot updates (REST + ConnectRPC rules).
+
   pushRoutesUpdate(next.redirect)
-  // 2. 触发 renderer hook 主动刷新模型列表 (借助捕获的 aiService 引用), 并在稳定后补发一次
-  //    (覆盖被合并进「切换前已发出的官方请求」的刷新, 见 bumpRefreshSignalForModeChange)
+  // 2. Trigger the renderer hook to actively refresh the model list (with the help of the captured aiService reference), and reissue it once it is stable.
+
+  //    (Overrides the refresh merged into the "official request issued before switching", see bumpRefreshSignalForModeChange)
+
   bumpRefreshSignalForModeChange()
   const label = next.byokMode ? 'BYOK enabled' : 'BYOK disabled (using official Cursor)'
   vscode.window.showInformationMessage(`${label}. Model list will refresh automatically.`)
@@ -393,17 +422,26 @@ async function applyByokRequest(target: ByokMode | 'toggle', source: string): Pr
 }
 
 /**
- * 本窗口实际的 agent 拓扑: true = extension-host (cursor-agent-host 扩展), false = legacy。
+ * The actual agent topology in this window: true = extension-host (cursor-agent-host extension), false = legacy.
+
  *
- * 来源 vscode.cursor.cursorAgentHostEnabled (Cursor 3.13+), 值取自 renderer 的
- * CursorAgentHostEnablementService —— 即 installer 拓扑守卫 (agent-host-topology.js) 改写后的最终决定。
+ * Source vscode.cursor.cursorAgentHostEnabled (Cursor 3.13+), value taken from renderer
+
+ * CursorAgentHostEnablementService - the final rewrite of the installer topology guard (agent-host-topology.js).
+
  *
- * 两道 proposal 门 (extensionHostProcess.js, 3.27.22 实测):
- *   - 外层: vscode.cursor 上每个成员都被包成 CA("cursor", …) → 需要 proposal "cursor"
- *   - 内层: getter 自身 X(P, "cursorAgentHost") → 需要 proposal "cursorAgentHost"
- *   cursor 系列 proposal 额外要求 isBuiltin; installer 把 Cursor++ 释放为内置扩展
- *   (Cursor.app/extensions/cursor2plus), 满足条件。
- * 读不到时带回错误首行 (如 "CANNOT use API proposal: cursor"), 供日志诊断。
+ * Two proposal gates (extensionHostProcess.js, 3.27.22 actual test):
+
+ *   - Outer layer: Each member on vscode.cursor is wrapped as CA("cursor", …) → proposal "cursor" is required
+
+ *   - Inner layer: getter itself X(P, "cursorAgentHost") → requires proposal "cursorAgentHost"
+
+ *   Cursor series proposal additional requirements isBuiltin; installer releases Cursor++ as a built-in extension
+
+ *   (Cursor.app/extensions/cursor2plus), meets the conditions.
+
+ * If it cannot be read, the first line of the error (such as "CANNOT use API proposal: cursor") is brought back for log diagnosis.
+
  */
 function readAgentHostTopology(): { enabled?: boolean, error?: string } {
   try {
@@ -416,12 +454,17 @@ function readAgentHostTopology(): { enabled?: boolean, error?: string } {
 }
 
 /**
- * 远端窗口 (Remote-SSH / WSL / Dev Container) + BYOK 开 + 拓扑为 extension-host 时, cursor-agent-host 跑在远端,
- * 够不到本机 BYOK server, BYOK 模型名被直发官方 (ERROR_BAD_MODEL_NAME, PR #33)。拓扑只在窗口启动时决定,
- * 需要 Reload Window 让 installer 拓扑守卫重新决策 (届时 BYOK 开 → legacy)。
+ * Remote window (Remote-SSH / WSL / Dev Container) + BYOK on + When the topology is extension-host, cursor-agent-host runs on the remote end.
+
+ * The local BYOK server cannot be reached, and the BYOK model name is sent directly to the official website (ERROR_BAD_MODEL_NAME, PR #33). The topology is only determined when the window is started,
+
+ * Reload Window is required to allow the installer topology guard to make a new decision (BYOK is on → legacy).
+
  *
- * 检查时机: 激活时 (覆盖启动即错配, 如 Cursor 关闭期间改了 routes.json) + 每次 BYOK 模式变化。
- * 拓扑为 legacy (守卫或 Cursor 自身决定) 时 BYOK 开关两个方向都可用, 不提示。
+ * Check timing: when activated (mismatch when overwriting is started, such as routes.json is changed during Cursor shutdown) + every time the BYOK mode changes.
+
+ * When the topology is legacy (decided by the guard or Cursor itself), the BYOK switch is available in both directions without prompting.
+
  */
 let remoteReloadPrompted = false
 
@@ -432,7 +475,8 @@ function promptRemoteReloadIfNeeded(mode: ByokMode): void {
     remoteReloadPrompted = false
     return
   }
-  // 同一窗口里 applyByokRequest 与 onRoutesChange 会先后触发, 只提示一次
+  // In the same window, applyByokRequest and onRoutesChange will be triggered successively, and will only be prompted once.
+
   if (remoteReloadPrompted || readAgentHostTopology().enabled !== true)
     return
   remoteReloadPrompted = true
@@ -446,7 +490,8 @@ function promptRemoteReloadIfNeeded(mode: ByokMode): void {
   })
 }
 
-// ── Server 操作 ──
+// ── Server operation ──
+
 
 async function toggleServer() {
   const s = getState()
@@ -467,12 +512,17 @@ async function toggleServer() {
 }
 
 /**
- * listen 报 EADDRINUSE 之后, 等待端口持有者被识别为 Cursor++。
+ * After listening reports EADDRINUSE, wait for the port holder to be recognized as Cursor++.
+
  *
- * EADDRINUSE 已证明端口被绑定: 此时探测为 'offline' 的含义是「对方尚未就绪」
- * (另一窗口的 server 正在启动, 扩展宿主事件循环繁忙, /health 500ms 内未响应),
- * 不能据此放弃 —— 否则会把另一个 Cursor++ 实例误报为「被其他进程占用」(多窗口同时启动时实测出现)。
- * 约 5s 窗口内持续探测; 返回观察到的探测结果供诊断。
+ * EADDRINUSE has proven that the port is bound: the detection of 'offline' at this time means "the other party is not ready yet"
+
+ * (The server in another window is starting, the extended host event loop is busy, /health did not respond within 500ms),
+
+ * Don't give up based on this - otherwise another Cursor++ instance will be mistakenly reported as "occupied by another process" (actually measured when multiple windows are started at the same time).
+
+ * Continuous detection within approximately 5s window; returns observed detection results for diagnosis.
+
  */
 async function waitForRemoteByokServer(host: string, port: number, attempts = 20): Promise<{ byok: boolean, observed: string[] }> {
   const observed: string[] = []
@@ -543,7 +593,8 @@ async function doStartServer() {
   }
 }
 
-// ── 激活 ──
+// ── Activate ──
+
 
 export async function activate(context: vscode.ExtensionContext) {
   outputChannel = vscode.window.createOutputChannel('Cursor++', { log: true })
@@ -552,27 +603,33 @@ export async function activate(context: vscode.ExtensionContext) {
   preflightSupermarkdown()
   log('info', 'Cursor++ activating...')
 
-  // 状态栏 (BYOK Mode 切换按钮)
+  // Status bar (BYOK Mode toggle button)
+
   statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100)
   statusBarItem.command = 'cursor2plus.toggleByok'
   statusBarItem.show()
   context.subscriptions.push(statusBarItem)
 
-  // 状态变化 → 刷新状态栏
+  // Status change → Refresh status bar
+
   context.subscriptions.push(onStateChange(() => renderStatusBar()))
 
-  // 侧边栏面板
+  // sidebar panel
+
   const panelProvider = new PanelProvider(context)
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(PanelProvider.viewType, panelProvider),
   )
 
-  // ── 正常命令注册 ──
+  // ──Normal command registration──
+
   context.subscriptions.push(
     vscode.commands.registerCommand('cursor2plus.serverToggle', () => toggleServer()),
-    // 旧入口 (命令面板 / 快捷键): 翻转语义, 500ms 防抖
+    // Old entrance (command panel / shortcut keys): flip semantics, 500ms anti-shake
+
     vscode.commands.registerCommand('cursor2plus.toggleByok', () => applyByokRequest('toggle', 'command:toggle')),
-    // 幂等入口: 设为目标值 (状态栏 / 侧边栏按当前显示状态计算 target)
+    // Idempotent entrance: set as target value (status bar/sidebar calculates target based on current display state)
+
     vscode.commands.registerCommand('cursor2plus.setByokMode', (mode: unknown, source?: unknown) => {
       if (mode !== 0 && mode !== 1)
         return applyByokRequest('toggle', `command:set(invalid ${String(mode)})`)
@@ -591,35 +648,41 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('cursor2plus.openLogFile', () => openLogFile()),
   )
 
-  // 确保配置文件存在 —— 即使 server 未启动,面板也能读写
+  // Make sure the configuration file exists - even if the server is not started, the panel can read and write
+
   await ensureRoutesFile()
   await ensureProvidersFile()
-  // 每个窗口都记录实际拓扑: 本地窗口即可验证 proposal 已放行 (unknown = getter 不可用)
+  // Each window records the actual topology: the local window can verify that the proposal has been released (unknown = getter is not available)
+
   const topology = readAgentHostTopology()
   log('info', `[TOPOLOGY] ${vscode.env.remoteName ? `remote window (${vscode.env.remoteName})` : 'local window'}, agent host topology: ${topology.enabled === undefined ? `unknown (${topology.error})` : topology.enabled ? 'extension-host' : 'legacy'}`)
   promptRemoteReloadIfNeeded(loadRoutes().byokMode)
 
-  // 文件监听: 其他实例修改配置时自动同步状态 + UI
+  // File monitoring: Automatically synchronize status + UI when other instances modify configurations
+
   startRoutesWatcher()
   startProvidersWatcher()
   const disposeRoutesWatch = onRoutesChange(async () => {
     await refreshState()
     renderStatusBar()
-    // 其他实例 toggle / 外部编辑 routes.json 时, 由 server 所在进程把新列表推给 renderer;
-    // 本进程不是 server owner 时 SSE 连接集合为空, 推送为空操作
+    // Other instances toggle / When editing routes.json externally, the process where the server is located pushes the new list to the renderer;
+
+    // When this process is not the server owner, the SSE connection set is empty and the push operation is empty.
+
     const routes = loadRoutes()
     pushRoutesUpdate(routes.redirect)
     bumpRefreshSignalForModeChange()
     promptRemoteReloadIfNeeded(routes.byokMode)
   })
   const disposeProvidersWatch = onProvidersChange(async () => {
-    resetProviderInstanceCache() // 清除缓存的 SDK client, 下次请求用新 baseUrl/apiKey
+    resetProviderInstanceCache() // Clear cached SDK client and use new baseUrl/apiKey for next request
     await refreshState()
     bumpRefreshSignal()
   })
   context.subscriptions.push({ dispose: disposeRoutesWatch }, { dispose: disposeProvidersWatch })
 
-  // 初始化状态
+  // initialization state
+
   await refreshState()
   renderStatusBar()
 
@@ -633,9 +696,11 @@ export async function activate(context: vscode.ExtensionContext) {
   if (getState().server === 'remote')
     startHeartbeat()
 
-  // 解析窗口 ID 并连接 SSE 日志流
+  // Parse window ID and connect SSE log stream
+
   myWindowId = parseWindowId()
-  // 初始化 file log 路径 (依赖 myWindowId 和 vscode.workspace.name)
+  // initialization file log path (rely myWindowId and vscode.workspace.name)
+
   initLogFilePath(context)
   setFileLogState(fileLogEnabled, logFilePath)
   if (myWindowId !== null) {
@@ -652,7 +717,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
   log('info', 'Cursor++ activated')
 
-  // 版本更新检查
+  // Version update check
+
   startUpdateCheck(context.globalState, msg => log('info', msg))
 }
 

@@ -5,8 +5,10 @@ import { anthropicStateStrategy } from '../handlers/llm/stateStrategy'
 /**
  * Anthropic tool-use contract matrix
  *
- * 目的：把当前排查中最关键的协议约束拆成更细的测试矩阵，
- * 用测试结果确认目前代码真正敏感的点，以及未来若改为并发工具执行时的风险面。
+ * Purpose: Split the most critical protocol constraints in the current investigation into a more detailed test matrix,
+
+ * Use the test results to confirm the real sensitive points of the current code, as well as the risk surface if it is changed to concurrent tool execution in the future.
+
  */
 function assertAnthropicToolContract(messages: LLMMessage[]): void {
   for (let index = 0; index < messages.length; index++) {
@@ -83,8 +85,8 @@ it('allows assistant thinking/text before tool_use as long as trailing blocks st
     {
       role: 'assistant',
       content: [
-        { type: 'thinking', text: '先检查文档和日志' },
-        { type: 'text', text: '我先查一下。' },
+        { type: 'thinking', text: 'Check the documentation and logs first' },
+        { type: 'text', text: 'Let me check first.' },
         toolUse('tool-A', 'Read', { path: 'a.md' }),
         toolUse('tool-B', 'Grep', { pattern: 'gpu3', path: '.' }),
       ],
@@ -107,7 +109,7 @@ it('rejects assistant thinking after tool_use', () => {
       role: 'assistant',
       content: [
         toolUse('tool-A', 'Read', { path: 'a.md' }),
-        { type: 'thinking', text: '我再想想' },
+        { type: 'thinking', text: 'I\'ll think about it again' },
       ],
     },
     {
@@ -163,7 +165,8 @@ it('anthropic flush reorders concurrent completion results back to assistant too
     },
   ]
 
-  // 模拟未来并发执行：tool-B 先完成，再 tool-A 完成
+  // Simulate future concurrent execution: tool-B completes first, then tool-A completes
+
   const pendingResults: LLMToolResultBlock[] = [
     makePendingResult('tool-B', 'Grep', 'grep ok'),
     makePendingResult('tool-A', 'Read', 'read ok'),

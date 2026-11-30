@@ -1,18 +1,28 @@
 /**
  * KaTeX CSS link injection for Cursor 3.6–3.8 only
  *
- * 3.6 构建回归: KaTeX CSS 从 workbench.desktop.main.css 中脱落,
- * 导致公式渲染的 .katex-mathml 层可见(MathML 纯文本暴露)、字体/布局缺失。
- * 3.8 引入 glass CSS 后同样缺失。3.9.16+ 官方已把完整 KaTeX 规则重新打进
- * desktop/glass CSS,字体落到 out/media/,不再需要此补丁。
+ * 3.6 Build regression: KaTeX CSS dropped out of workbench.desktop.main.css,
+
+ * The .katex-mathml layer causing formula rendering is visible (MathML plain text exposed) and font/layout is missing.
+
+ * It is also missing after the introduction of glass CSS in 3.8. 3.9.16+ The official has re-entered the complete KaTeX rules
+
+ * desktop/glass CSS, fonts fall to out/media/, this patch is no longer needed.
+
  *
- * 版本范围 (本地实测):
- *   < 3.6     — workbench CSS 已含 KaTeX, skip
- *   3.6–3.8.x — CSS 脱落, 需要 patch
- *   ≥ 3.9     — 官方修回, skip
+ * Version range (local measurement):
+
+ *   < 3.6 — workbench CSS already includes KaTeX, skip
+
+ *   3.6–3.8.x — CSS is broken, needs patching
+
+ *   ≥ 3.9 — official fix, skip
+
  *
- * 修补: 在 workbench.html 追加一条 <link> 引用 extensions/markdown-math 里已有的 katex.min.css。
- * CSS 文件的 url(fonts/...) 相对路径天然指向同目录下的 fonts/,字体无需额外拷贝。
+ * Fix: Add a <link> to workbench.html to reference the existing katex.min.css in extensions/markdown-math.
+
+ * The relative path of the url (fonts/...) of the CSS file naturally points to fonts/ in the same directory, and no additional copying of the fonts is required.
+
  */
 import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { createBackup } from './backup.js';
@@ -27,7 +37,8 @@ function parseSemver(v) {
 }
 
 /**
- * 仅 3.6.0 ≤ version < 3.9.0 需要 KaTeX CSS link 补丁。
+ * Only 3.6.0 ≤ version < 3.9.0 requires the KaTeX CSS link patch.
+
  */
 export function needsKatexPatch(paths) {
   const v = parseSemver(paths?.cursorVersion);
@@ -62,7 +73,8 @@ export function patchKatex(paths, log) {
   // 1. Backup
   createBackup(htmlPath, 'katex', log);
 
-  // 2. 注入 <link> — 紧跟在 workbench CSS link 之后
+  // 2. Inject <link> — immediately after the workbench CSS link
+
   const needle = 'workbench.desktop.main.css">';
   const idx = html.indexOf(needle);
   if (idx === -1) {

@@ -2,7 +2,8 @@ import { structuredPatch } from 'diff'
 import { str } from '../shared'
 import type { ToolRegistryEntry } from '../types'
 
-// ── Patch 解析器 (移植自 Codex apply-patch crate) ──
+// ── Patch parser (ported from Codex apply-patch crate) ──
+
 
 interface UpdateFileChunk {
   changeContext: string | null
@@ -74,12 +75,14 @@ export function parsePatch(patch: string): ParsedPatch | null {
 
     const chunks: UpdateFileChunk[] = []
     while (j < bodyLines.length) {
-      // 跳过空行
+      // Skip empty lines
+
       if (bodyLines[j].trim() === '') {
         j++
         continue
       }
-      // 遇到下一个 *** 标记 → 结束
+      // Encounter next *** mark → end
+
       if (bodyLines[j].startsWith('***'))
         break
 
@@ -149,7 +152,8 @@ function parseUpdateFileChunk(
       chunk.oldLines.push(line.slice(1))
     }
     else if (line === '') {
-      // 空行 = 空 context line
+      // Empty line = empty context line
+
       chunk.oldLines.push('')
       chunk.newLines.push('')
     }
@@ -167,7 +171,8 @@ function parseUpdateFileChunk(
   return [chunk, (startIndex - start) + parsed]
 }
 
-// ── seekSequence: 4 级降级匹配 (移植自 Codex) ──
+// ── seekSequence: Level 4 downgrade matching (ported from Codex) ──
+
 
 function normalizeTextForCursorWrite(text: string): string {
   return text.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
@@ -253,7 +258,8 @@ function seekSequence(
   return null
 }
 
-// ── Patch 应用器 ──
+// ── Patch App ──
+
 
 function computeReplacements(
   originalLines: string[],
@@ -263,7 +269,8 @@ function computeReplacements(
   let lineIndex = 0
 
   for (const chunk of chunks) {
-    // change_context 定位
+    // change_context positioning
+
     if (chunk.changeContext) {
       const idx = seekSequence(originalLines, [chunk.changeContext], lineIndex, false)
       if (idx !== null) {
@@ -272,7 +279,8 @@ function computeReplacements(
     }
 
     if (chunk.oldLines.length === 0) {
-      // 纯添加 — 添加到文件末尾
+      // Pure append — append to the end of the file
+
       const insertionIdx = originalLines.length > 0 && originalLines[originalLines.length - 1] === ''
         ? originalLines.length - 1
         : originalLines.length
@@ -280,12 +288,14 @@ function computeReplacements(
       continue
     }
 
-    // 尝试匹配 old_lines
+    // Try to match old_lines
+
     let pattern = chunk.oldLines
     let found = seekSequence(originalLines, pattern, lineIndex, chunk.isEndOfFile)
     let newSlice = chunk.newLines
 
-    // 尾部空行容错 — 与 Codex 一致
+    // Trailing blank line tolerance — consistent with Codex
+
     if (found === null && pattern.length > 0 && pattern[pattern.length - 1] === '') {
       pattern = pattern.slice(0, -1)
       if (newSlice.length > 0 && newSlice[newSlice.length - 1] === '')
@@ -297,7 +307,8 @@ function computeReplacements(
       replacements.push([found, pattern.length, newSlice.slice()])
       lineIndex = found + pattern.length
     }
-    // 匹配失败 → 跳过此 chunk (不中断整个 patch)
+    // Match failed → skip this chunk (without interrupting the entire patch)
+
   }
 
   replacements.sort((a, b) => a[0] - b[0])
@@ -306,7 +317,8 @@ function computeReplacements(
 
 function applyReplacements(lines: string[], replacements: Array<[number, number, string[]]>): string[] {
   const result = [...lines]
-  // 从后往前 splice，避免偏移
+  // splice from back to front to avoid offset
+
   for (let r = replacements.length - 1; r >= 0; r--) {
     const [startIdx, oldLen, newSegment] = replacements[r]
     result.splice(startIdx, oldLen, ...newSegment)
@@ -324,13 +336,17 @@ export function applyPatchToContent(patch: ParsedPatch, beforeContent: string): 
   if (patch.movePath)
     throw new Error('Move/Rename is not supported by ApplyPatch in BYOK yet')
 
-  // Cursor agent-exec 文本协议使用 LF canonical text：
-  // client read 会把 CRLF 归一化成 LF，client write 会按目标文件格式把 LF 恢复为 CRLF。
-  // 因此 server 侧 ApplyPatch 结果必须保持 LF，不能按原文件 CRLF join，否则会被客户端二次转换为 \r\r\n。
+  // The Cursor agent-exec text protocol uses LF canonical text:
+
+  // Client read will normalize CRLF to LF, and client write will restore LF to CRLF according to the target file format.
+
+  // Therefore, the ApplyPatch result on the server side must remain LF and cannot be joined according to the original file CRLF, otherwise it will be converted to \r\r\n twice by the client.
+
   const content = normalizeTextForCursorWrite(beforeContent)
   let originalLines = content.split('\n')
 
-  // 去掉尾部空元素 (与 Codex 一致: split('\n') 对 "foo\n" 产生 ["foo", ""])
+  // Remove trailing empty elements (consistent with Codex: split('\n') produces ["foo", ""] for "foo\n")
+
   if (originalLines.length > 0 && originalLines[originalLines.length - 1] === '')
     originalLines.pop()
 
@@ -339,14 +355,16 @@ export function applyPatchToContent(patch: ParsedPatch, beforeContent: string): 
     throw new Error(`Patch did not apply to ${patch.path}: no hunks matched`)
   let newLines = applyReplacements(originalLines, replacements)
 
-  // 确保尾部换行
+  // Ensure trailing newline
+
   if (newLines.length === 0 || newLines[newLines.length - 1] !== '')
     newLines.push('')
 
   return normalizeTextForCursorWrite(newLines.join('\n'))
 }
 
-// ── Diff 生成 (使用 diff 库) ──
+// ── Diff generation (using diff library) ──
+
 
 export function computeDiffFromContents(
   oldContent: string,
@@ -372,8 +390,10 @@ export function computeDiffFromContents(
   return { diffString: parts.join('\n'), linesAdded, linesRemoved }
 }
 
-// ── OpenAI 工具定义 ──
-// ApplyPatch 只有 OpenAI provider 使用
+// ──OpenAI tool definition──
+
+// ApplyPatch is only used by OpenAI provider
+
 
 const OPENAI_DESCRIPTION = `Use this tool to edit files.
 Your patch language is a stripped-down, file-oriented diff format designed to be easy to parse and safe to apply. You can think of it as a high-level envelope:
@@ -415,8 +435,10 @@ function getPatchString(input: Record<string, unknown> | string): string {
 const OPENAI = {
   name: 'ApplyPatch',
   description: OPENAI_DESCRIPTION,
-  // 官方 Cursor 用 { type: 'string' }（与 OpenAI 的专有协议），
-  // 但标准 OpenAI API 强制要求 type: 'object'。BYOK 走标准 API，必须包装。
+  // The official Cursor uses { type: 'string' } (proprietary agreement with OpenAI),
+
+  // But the standard OpenAI API mandates type: 'object'. BYOK uses standard API and must be packaged.
+
   inputSchema: {
     type: 'object',
     required: ['patch'],
@@ -435,12 +457,15 @@ export const ApplyPatchTool: ToolRegistryEntry = {
   cursorToolType: 'editToolCall',
   execArgsType: 'writeArgs',
   llmToolByProvider: {
-    // ApplyPatch 仅 OpenAI provider 使用
+    // ApplyPatch is only used by OpenAI provider
+
     openai: OPENAI,
   },
   buildStartedArgs: (input) => {
-    // 官方: toolCallStarted 只发 path，不含 streamContent
-    // patch 内容通过 editToolCallDelta 发送
+    // Official: toolCallStarted only sends path, not streamContent
+
+    // The patch content is sent through editToolCallDelta
+
     const patchStr = getPatchString(input)
     const parsed = parsePatch(patchStr)
     if (!parsed)
@@ -461,7 +486,8 @@ export const ApplyPatchTool: ToolRegistryEntry = {
     const parsed = parsePatch(patchStr)
     if (!parsed)
       throw new Error('Failed to parse patch: invalid format')
-    // streamContent = patch 格式内容（用于 editToolCallDelta）
+    // streamContent = patch format content (for editToolCallDelta)
+
     const normalizedPatchStr = patchStr.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
     const patchBody = normalizedPatchStr
       .replace(/^\*\*\* Begin Patch\n/, '')

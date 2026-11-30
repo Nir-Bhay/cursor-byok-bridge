@@ -1,12 +1,16 @@
 /**
- * 默认 User-Agent 字符串
+ * Default User-Agent string
+
  *
- * 按 provider type 对齐官方 CLI 产品的 UA 格式:
+ * Align the UA format of official CLI products by provider type:
+
  *   - Anthropic → Claude Code: `claude-cli/{version} (external, cli)`
  *   - OpenAI    → Codex CLI:   `codex_cli_rs/{version} ({os}; {arch})`
- *   - Gemini    → 不覆盖 (SDK 默认)
+ *   - Gemini → Do not overwrite (SDK default)
+
  *
- * 用户可通过 ProviderEntry.headers 中的 "User-Agent" 字段覆盖。
+ * Users can override this via the "User-Agent" field in ProviderEntry.headers.
+
  */
 import os from 'node:os'
 import type { ProviderType } from '../../data/defaults'

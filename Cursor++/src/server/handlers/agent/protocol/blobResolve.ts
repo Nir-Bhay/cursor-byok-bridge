@@ -1,15 +1,20 @@
 /**
- * Blob 形态字段的二次解包
+ * Secondary unpacking of Blob morphological fields
+
  *
- * parseRunRequest 是同步函数,只记录 blob 引用。实际从 blobStore 取回数据
- * 依赖 warmup + 同步 get,因此放到 parseRunRequest 之后、进入 hot path 之前
- * 的一次专门 resolve 阶段。
+ * parseRunRequest is a synchronous function and only records blob references. Actual retrieval of data from blobStore
+
+ * It relies on warmup + synchronous get, so it is placed after parseRunRequest and before entering the hot path.
+
+ * A dedicated resolve phase.
+
  */
 import type { ParsedRunRequest } from './types'
 import { getCachedBlob } from '../blobStore'
 import { logger } from '../../../logger'
 
-/** 收集 parsed 里所有需要从 blobStore 取回的 blobId (当前仅 extraContextEntries) */
+/** Collect all blobIds in parsed that need to be retrieved from blobStore (currently only extraContextEntries) */
+
 export function collectExtraContextBlobIds(parsed: ParsedRunRequest): string[] {
   return parsed.extraContextEntries
     .filter(e => !e.data && !!e.blobId)
@@ -17,12 +22,17 @@ export function collectExtraContextBlobIds(parsed: ParsedRunRequest): string[] {
 }
 
 /**
- * 从 blobStore 里取回 extraContextEntries 的 blob 内容,就地替换 blobId → data。
- * 必须在调用方已经 warmupBlobsAsync 之后调用,否则会 miss。
+ * Retrieve the blob content of extraContextEntries from blobStore and replace blobId → data in place.
+
+ * It must be called after the caller has warmupBlobsAsync, otherwise it will miss.
+
  *
- * blobStore 里的数据以 base64 存,这里解码为 UTF-8 文本(extra context 本质是
- * 长文本片段,不做 JSON.parse 避免遇到纯文本时失败)。
- * 未命中的条目保留 blobId,让下游模板显示 pending 占位符。
+ * The data in blobStore is stored in base64, which is decoded here as UTF-8 text (extra context is essentially
+
+ * For long text fragments, do not do JSON.parse to avoid failure when encountering plain text).
+
+ * Missed entries retain the blobId, allowing downstream templates to display a pending placeholder.
+
  */
 export function resolveExtraContextBlobs(parsed: ParsedRunRequest): { resolved: number, missed: number } {
   let resolved = 0

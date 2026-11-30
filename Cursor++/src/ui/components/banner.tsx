@@ -1,4 +1,5 @@
-/** BYOK 模式横幅 */
+/** BYOK mode banner */
+
 export function Banner() {
   return (
     <div x-show="$store.app.state" class="byok-banner">

@@ -1,13 +1,18 @@
 /**
- * aiserver.v1.NetworkService — 网络状态服务
+ * aiserver.v1.NetworkService — Network status service
+
  *
- * 2 方法:
- *   - IsConnected (unary) — 检查与服务器的连接状态
- *   - GetPublicIp (unary) — 获取客户端公网 IP
+ * 2 methods:
+
+ *   - IsConnected (unary) — Check the connection status with the server
+
+ *   - GetPublicIp (unary) — Get the client’s public IP
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  *
- * BYOK: IsConnected 返回空消息 (proto3 默认值即 connected)
+ * BYOK: IsConnected returns an empty message (proto3 default value is connected)
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { NetworkService } from '../../gen/aiserver_v1_pb';

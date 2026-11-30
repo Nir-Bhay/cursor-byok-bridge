@@ -1,21 +1,37 @@
 /**
- * GetServerConfig 响应构造
+ * GetServerConfig response construction
+
  *
- * 配置内容参照官方服务器实际返回值 (analysis/GetServerConfig.json)。
- * 所有字段按官方响应原样复刻，关键配置项影响客户端行为:
- *   - chatConfig: Agent 对话行为 (token 限制、规则长度、MCP 工具数等)
- *   - clientVersionStatus: 客户端版本检查 (updateLevel=NONE 阻止更新提示)
- *   - useNlbForNal: 网络负载均衡 (NAL = cursor-always-local)
- *   - agentUrlConfig: Agent 服务 URL (BYOK 指向本地)
- *   - claudeCodeHooksEnabled: Claude Code hooks 开关
- *   - metricsConfig: 指标采集开关 (隐私模式+非隐私模式)
- *   - backgroundComposerConfig: 后台 Agent 配置
- *   - runTerminalServerConfig: shell 命令解析白名单
- *   - indexingConfig: 代码索引配置
- *   - agentLayoutPolicy: Agent 布局允许/禁止的 action IDs
- *   - currentInAppAd: 应用内广告 (InAppAdService 用)
- *   - onboardingConfig: 新用户引导配置
- *   - http2Config: 强制客户端全量 HTTP/1.1 (BYOK 专属, 见下方字段注释)
+ * The configuration content refers to the actual return value of the official server (analysis/GetServerConfig.json).
+
+ * All fields are reproduced according to the official response, and key configuration items affect client behavior:
+
+ *   - chatConfig: Agent dialogue behavior (token limit, rule length, number of MCP tools, etc.)
+
+ *   - clientVersionStatus: client version check (updateLevel=NONE prevents update prompts)
+
+ *   - useNlbForNal: Network load balancing (NAL = cursor-always-local)
+
+ *   - agentUrlConfig: Agent service URL (BYOK points to local)
+
+ *   - claudeCodeHooksEnabled: Claude Code hooks switch
+
+ *   - metricsConfig: indicator collection switch (privacy mode + non-privacy mode)
+
+ *   - backgroundComposerConfig: background Agent configuration
+
+ *   - runTerminalServerConfig: shell command parsing whitelist
+
+ *   - indexingConfig: code indexing configuration
+
+ *   - agentLayoutPolicy: Action IDs allowed/disallowed by Agent layout
+
+ *   - currentInAppAd: In-app advertising (used by InAppAdService)
+
+ *   - onboardingConfig: new user onboarding configuration
+
+ *   - http2Config: Force the client to use full HTTP/1.1 (BYOK exclusive, see field notes below)
+
  */
 
 import { Http2Config } from '../../gen/aiserver_v1_pb';
@@ -25,12 +41,18 @@ export function buildServerConfig() {
     const byokUrl = `http://${config.server.host}:${config.server.port}`;
 
     return {
-        // BYOK 的路由是 HTTP/1.1 白名单拦截 (http/https.request), HTTP/2 (http2.connect) 不经过它。
-        // 客户端判定 (cursor-always-local / agent-host 的 resolveHttp1Reason):
-        //   服务端下发 FORCE_*_ENABLED 时会无视用户的 cursor.general.disableHttp2;
-        //   UNSPECIFIED 时才回落到用户设置。
-        // 显式下发 FORCE_ALL_DISABLED, 让 BYOK 不再依赖「用户手动切 HTTP/1.1」(Issue #34, PR #32/#38)。
-        // 本服务只在 BYOK ON 时接管 ServerConfigService, OFF 模式仍由官方下发。
+        // BYOK's route is HTTP/1.1 whitelist interception (http/https.request), HTTP/2 (http2.connect) does not pass through it.
+
+        // Client determination (resolveHttp1Reason of cursor-always-local/agent-host):
+
+        //   When the server issues FORCE_*_ENABLED, it will ignore the user's cursor.general.disableHttp2;
+
+        //   UNSPECIFIED before falling back to user settings.
+
+        // Explicitly issue FORCE_ALL_DISABLED so that BYOK no longer relies on "users manually switching to HTTP/1.1" (Issue #34, PR #32/#38).
+
+        // This service only takes over ServerConfigService when BYOK ON, OFF mode is still issued by the official.
+
         http2Config: Http2Config.FORCE_ALL_DISABLED,
 
         bugConfigResponse: {

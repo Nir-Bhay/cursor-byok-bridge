@@ -1,32 +1,54 @@
 /**
- * requestContextParts blob 取回 — Cursor 3.13+ ref_only 传输模式补偿
+ * requestContextParts blob retrieval — Cursor 3.13+ ref_only transport mode compensation
+
  *
- * 背景 (agent-client/request-context-blob.ts):
- *   3.13 起 requestContext 支持分片投递,模式由 Statsig
- *   `nal_request_context_blob_transport_config` 下发,内置 fallback 为 legacy:
+ * Background (agent-client/request-context-blob.ts):
+
+ *   Starting from 3.13, requestContext supports fragmented delivery, and the mode is determined by Statsig
+
+ *   `nal_request_context_blob_transport_config` is issued, and the built-in fallback is legacy:
+
  *
- *     legacy   → requestContext 内联,无 parts
- *     dual     → requestContext 内联 + parts (双写)
- *     ref_only → requestContext = undefined,只发 parts
+ *     legacy → requestContext inline, no parts
+
+ *     dual → requestContext inline + parts (doublewrite)
+
+ *     ref_only → requestContext = undefined, only parts are sent
+
  *
- *   客户端拆分函数 (workbench GM_) 把 requestContext 切成 5 份,其中
- *   rules / skills / subagents / mcps 四组序列化后按内容哈希存入
- *   **客户端本地** transient blob map (seedAll),请求里只带 blobId;
- *   其余字段留在 parts.dynamic_context 内联下发。
+ *   The client split function (workbench GM_) cuts the requestContext into 5 parts, among which
+
+ *   rules/skills/subagents/mcps Four groups are serialized and stored according to content hash.
+
+ *   **Client local** transient blob map (seedAll), only blobId is included in the request;
+
+ *   The remaining fields are left in parts.dynamic_context and delivered inline.
+
  *
- *   注意 ref_only 有一条首轮降级: 会话第一轮 (turns.length === 0 且
- *   userMessageAction) 强制走 dual,第二轮起才是真 ref_only。这解释了
- *   "首条消息 MCP 正常、后续消息 MCP 消失" 的现象。
+ *   Note that ref_only has a first round downgrade: session first round (turns.length === 0 and
+
+ *   userMessageAction) is forced to dual, and it is true ref_only from the second round onwards. this explains
+
+ *   The phenomenon of "the MCP of the first message is normal, but the MCP of subsequent messages disappears".
+
  *
- * 实测 (2-Cometixy.log, 2026-08-07):
- *   ref_only 下 requestContext 与顶层 mcp_tools **同时缺席**,
- *   parseRunRequest 两条数据源全落空 → mcpToolsCount: 0,
- *   LLM 只剩内置的 ListMcpResources / FetchMcpResource / CallMcpTool,
- *   动态 MCP 工具(decompile / list_funcs …)全部消失。
+ * Actual measurement (2-Cometixy.log, 2026-08-07):
+
+ *   ref_only under requestContext and top-level mcp_tools **absent at the same time**,
+
+ *   parseRunRequest Both data sources failed → mcpToolsCount: 0,
+
+ *   LLM only has built-in ListMcpResources / FetchMcpResource / CallMcpTool,
+
+ *   Dynamic MCP tools (decompile / list_funcs ...) are all gone.
+
  *
- * 本模块负责: 严格串行取回四个引用并分别解码为 Rules / Skills /
- * Subagents / Mcps Part，再合回同一个 ParsedRunRequest。dual/legacy 模式
- * 不暴露引用，因此不会重复拉取或影响旧客户端。
+ * This module is responsible for: Retrieving four references strictly serially and decoding them into Rules/Skills/
+
+ * Subagents / Mcps Part, and then return to the same ParsedRunRequest. dual/legacy mode
+
+ * No references are exposed, so no duplication of pulls or impact on legacy clients.
+
  */
 import { fromBinary } from '@bufbuild/protobuf'
 import type { AgentServerMessage } from '../../gen/agent_v1_pb'
@@ -55,7 +77,8 @@ import {
 import { kvGetBlob } from './stream'
 import { waitForMessageMatchingWithHeartbeat } from './wait'
 
-/** 取 blob 的等待上限 — 客户端本地内存命中,正常是毫秒级 */
+/** Get the upper limit of waiting for blob - client local memory hit, normally millisecond level */
+
 const BLOB_FETCH_TIMEOUT_MS = 10_000
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -69,10 +92,12 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /**
- * 从 kvClientMessage.getBlobResult 中取出 blob 内容。
+ * Get the blob content from kvClientMessage.getBlobResult.
+
  *
  * proto: GetBlobResult { bytes blob_data = 1; Error error = 2 }
- * 3.13 起新增 error 字段,失败时该字段有值、blob_data 为空。
+ * A new error field has been added since 3.13. This field has a value and blob_data is empty when it fails.
+
  */
 function extractBlobData(msg: Record<string, unknown>): Uint8Array | null {
   const kv = msg.kvClientMessage as Record<string, unknown> | undefined
@@ -83,7 +108,8 @@ function extractBlobData(msg: Record<string, unknown>): Uint8Array | null {
     logger.warn({ error: result.error }, '[PROTOCOL] getBlobResult returned error')
     return null
   }
-  // JSON transport 会把 proto bytes 编成 base64 string;统一归一后再解码 protobuf。
+  // JSON transport will compile proto bytes into base64 string; unify them and then decode protobuf.
+
   return toBytes(result.blobData) ?? null
 }
 
@@ -115,7 +141,8 @@ type FetchPartParams = {
   allocateBlobId: () => number
 }
 
-/** 四类 Part 共用同一个严格串行 KV fetch，避免无 response id 的旧客户端串包。 */
+/** The four types of Parts share the same strict serial KV fetch to avoid old client packets without response id. */
+
 async function* fetchPartBytes(
   params: FetchPartParams,
   partName: 'rules' | 'skills' | 'subagents' | 'mcps',
@@ -262,13 +289,17 @@ export function applySubagentsPart(parsed: ParsedRunRequest, part: FetchedSubage
 }
 
 /**
- * 把取回的 mcps Part 合入 ParsedRunRequest。
+ * Integrate the retrieved mcps Part into ParsedRunRequest.
+
  *
- * 复用 parseRunRequest 的同一套规范化逻辑(工具名清洗 / inputSchema 归一 /
- * serverIdentifier 解析),避免两条路径产出不一致的工具表。
+ * Reuse the same set of normalization logic of parseRunRequest (tool name cleaning / inputSchema normalization /
+
+ * serverIdentifier parsing) to avoid inconsistent tool tables produced by the two paths.
+
  */
 export function applyMcpsPart(parsed: ParsedRunRequest, part: FetchedMcpsPart): void {
-  // mcpServers / mcpBasePath — 来自 mcp_file_system_options
+  // mcpServers/mcpBasePath — from mcp_file_system_options
+
   const fsOpts = part.mcpFileSystemOptions
   const descriptors = (fsOpts?.mcpDescriptors as Array<Record<string, unknown>> | undefined) ?? []
   if (descriptors.length > 0) {
@@ -292,22 +323,28 @@ export function applyMcpsPart(parsed: ParsedRunRequest, part: FetchedMcpsPart): 
     }))
   }
 
-  // ref_only 下 mcp_meta_tool_options 只存在于 mcps blob,不在 dynamic_context。
-  // 漏掉它会把本轮误判成 legacy_flat,从而既不注入 namespace 目录也不暴露 meta tools。
+  // mcp_meta_tool_options under ref_only only exist in mcps blob, not in dynamic_context.
+
+  // Missing it will misjudge this round as legacy_flat, thus neither injecting the namespace directory nor exposing meta tools.
+
   const recoveredMetaTool = parseMcpMetaToolOptions(part.mcpMetaToolOptions)
   if (recoveredMetaTool)
     parsed.mcpMetaTool = recoveredMetaTool
 
-  // serverName → serverIdentifier 反查表 (与 parseRunRequest 同构)。meta descriptor
-  // 同样是权威来源,尤其在 mcpFileSystemOptions 未启用时不能只依赖 fs descriptors。
+  // serverName → serverIdentifier inverse lookup table (isomorphic to parseRunRequest). meta descriptor
+
+  // Also an authoritative source, especially when mcpFileSystemOptions is not enabled and you cannot rely solely on fs descriptors.
+
   const serverIdentifierByName = new Map<string, string>()
   for (const src of [...parsed.mcpServers, ...parsed.mcpInstructions, ...(parsed.mcpMetaTool?.descriptors ?? [])]) {
     if (src.serverName && src.serverIdentifier && !serverIdentifierByName.has(src.serverName))
       serverIdentifierByName.set(src.serverName, src.serverIdentifier)
   }
 
-  // mcpTools: 先恢复完整/白名单工具,再从 slim meta descriptor 补齐路由条目。
-  // 后者即使没有 schema,也具备 CallDynamicTool 所需的 serverIdentifier + toolName。
+  // mcpTools: First restore the complete/whitelist tools, and then complete the routing entries from the slim meta descriptor.
+
+  // Even if the latter does not have a schema, it still has the serverIdentifier + toolName required by CallDynamicTool.
+
   const seenNames = new Set<string>()
   parsed.mcpTools = part.tools.map((t) => {
     const rawName = (t.name as string) ?? ''

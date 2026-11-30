@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.ToolCallEventService — 工具调用事件上报
+ * aiserver.v1.ToolCallEventService — tool call event reporting
+
  *
- * 1 方法:
- *   - SubmitToolCallEvents (unary) — 提交工具调用事件 (shell, edit, grep 等)
+ * 1 method:
+
+ *   - SubmitToolCallEvents (unary) — Submit tool call events (shell, edit, grep, etc.)
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

@@ -1,8 +1,11 @@
 /**
- * 原子文件读写工具
+ * Atomic file reading and writing tool
+
  *
- * write 走 tmp + rename, 同文件系统下 POSIX 保证原子性。
- * 进程内并发调用通过简单的 Promise 链做串行化, 避免 read-modify-write 竞争。
+ * Write uses tmp + rename, which guarantees atomicity under POSIX under the same file system.
+
+ * In-process concurrent calls are serialized through a simple Promise chain to avoid read-modify-write competition.
+
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
@@ -13,11 +16,14 @@ export function readJsonOrNull<T>(path: string): T | null {
     return JSON.parse(raw) as T
   }
   catch (err) {
-    // 不再静默 — 文件读取失败可能导致 ensureProvidersFile 用空种子覆盖用户配置。
-    // macOS 26+ 上曾观测到因权限问题 readFileSync 失败但文件实际存在的情况。
+    // No longer silent - File read failure could cause ensureProvidersFile to overwrite the user configuration with an empty seed.
+
+    // It has been observed on macOS 26+ that readFileSync failed due to permission issues but the file actually existed.
+
     const code = (err as NodeJS.ErrnoException).code
     if (code !== 'ENOENT') {
-      // ENOENT (不存在) 是正常的 — 首次运行还没释放文件。其他错误需要记录。
+      // ENOENT (does not exist) is normal - the file has not been released on the first run. Other errors need to be logged.
+
       console.warn(`[CFG] readJsonOrNull failed: ${path} (${code ?? (err as Error).message})`)
     }
     return null
@@ -32,8 +38,10 @@ export function writeJsonAtomic(path: string, value: unknown): void {
 }
 
 /**
- * 进程内串行化 mutator: 同一文件的并发 update 不会丢写。
- * 跨进程的并发不在保护范围内 — 我们的场景中 BYOK server 是单实例。
+ * In-process serialization mutator: concurrent updates to the same file will not lose writes.
+
+ * Cross-process concurrency is not protected - the BYOK server in our scenario is a single instance.
+
  */
 const queues = new Map<string, Promise<unknown>>()
 

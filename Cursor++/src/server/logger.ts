@@ -1,18 +1,25 @@
 /**
  * Extension-embedded logger
  *
- * pino 输出桥接到 VS Code LogOutputChannel (原生颜色 + level 过滤)。
- * 在 extension activate() 中调用 initLogger(sink) 初始化。
+ * pino output bridged to VS Code LogOutputChannel (native color + level filtering).
+
+ * Call initLogger(sink) initialization in extension activate().
+
  *
- * 日志流向 (按 AsyncLocalStorage 上下文分发):
- *   请求处理链内 (als 有 windowId):
+ * Log flow direction (distributed by AsyncLocalStorage context):
+
+ *   Within the request processing chain (als has windowId):
+
  *     pino.info(...) → channelStream → pushFn(windowId, entry)
- *     → 仅发给该 windowId 的 SSE 连接 (per-window)
+ *     → Only send SSE connections to this windowId (per-window)
+
  *
- *   请求处理链外 (als 无上下文, 启动/配置变更等系统日志):
+ *   Outside the request processing chain (als no context, system logs such as startup/configuration changes):
+
  *     pino.info(...) → channelStream
  *     → sink[level](msg)    (server owner LogOutputChannel)
- *     → broadcastFn(entry)  (SSE 广播给所有窗口)
+ *     → broadcastFn(entry) (SSE broadcasts to all windows)
+
  */
 import type { Writable as WritableType } from 'node:stream'
 
@@ -25,7 +32,8 @@ import { getLogsDir } from './config/paths'
 export const LOG_FILE = '(embedded)'
 export const STREAM_LOG_FILE = '(embedded)'
 
-/** 日志级别字符串 — 与 LogOutputChannel 方法名对齐 */
+/** Log level string — aligned with LogOutputChannel method name */
+
 export type LogLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error'
 
 export interface LogEntry {
@@ -33,20 +41,25 @@ export interface LogEntry {
   msg: string
 }
 
-/** server owner 本地写入 (LogOutputChannel.trace/debug/info/warn/error) */
+/** server owner writes locally (LogOutputChannel.trace/debug/info/warn/error) */
+
 type LogSink = (level: LogLevel, msg: string) => void
 let sinkFn: LogSink | null = null
 
-/** SSE 广播回调 — 推送结构化 entry 给所有已连接窗口 */
+/** SSE broadcast callback — push structured entries to all connected windows */
+
 let broadcastFn: ((entry: LogEntry) => void) | null = null
 
-/** SSE per-window 推送 — 仅发给指定 windowId 的连接 */
+/** SSE per-window push — only sent to connections with specified windowId */
+
 let pushFn: ((windowId: number, entry: LogEntry) => void) | null = null
 
-/** 查询 windowId 是否有 SSE 订阅者 */
+/** Query whether windowId has SSE subscribers */
+
 let hasSubscriberFn: ((windowId: number) => boolean) | null = null
 
-// ── Agent Window orphan 日志 (无 SSE 订阅者的 windowId 直接落盘) ──
+// ── Agent Window orphan log (directly placed without SSE subscriber's windowId) ──
+
 const orphanStreams = new Map<number, WritableType>()
 
 function getOrphanStream(windowId: number): WritableType {
@@ -70,20 +83,24 @@ function writeOrphanLog(windowId: number, entry: LogEntry): void {
   catch {}
 }
 
-/** 请求上下文 — 通过 AsyncLocalStorage 贯穿整条处理链 */
+/** Request context—through AsyncLocalStorage throughout the entire processing chain */
+
 interface LogContext {
   windowId: number
 }
 const als = new AsyncLocalStorage<LogContext>()
 
-/** 绑定请求的 windowId 上下文 (包裹模式), 内部所有 logger 调用都会关联到该窗口 */
+/** Bind the windowId context of the request (wrapped mode), all internal logger calls will be associated with this window */
+
 export function withWindowId<T>(windowId: number, fn: () => T): T {
   return als.run({ windowId }, fn)
 }
 
 /**
- * 同步进入 windowId 上下文 (适用于 Fastify onRequest hook).
- * enterWith 会把当前 async 上下文替换为新 store, 后续同一 async chain 内都能读到。
+ * Synchronously enter the windowId context (applies to Fastify onRequest hook).
+
+ * enterWith will replace the current async context with the new store, which can be read in the same async chain subsequently.
+
  */
 export function enterWindowContext(windowId: number): void {
   als.enterWith({ windowId })
@@ -101,7 +118,8 @@ function numericLevelToLabel(level: number): LogLevel {
   return 'error'
 }
 
-// 自定义 writable stream — 解析 pino JSON 并按 AsyncLocalStorage 上下文分发
+// Custom writable stream — parse pino JSON and distribute by AsyncLocalStorage context
+
 const channelStream = new Writable({
   write(chunk, _encoding, callback) {
     const line = chunk.toString().trim()
@@ -126,19 +144,23 @@ const channelStream = new Writable({
       msg = `${baseMsg}${extraStr}`
     }
     catch {
-      // 非 JSON, 原样作为 info
+      // Not JSON, as is as info
+
     }
 
     const ctx = als.getStore()
     if (ctx && pushFn) {
-      // 请求上下文内 → per-window 推送
+      // within request context → per-window push
+
       pushFn(ctx.windowId, { level, msg })
-      // 无 SSE 订阅者 (Agent Window) → 直接落盘
+      // No SSE subscriber (Agent Window) → direct placement
+
       if (hasSubscriberFn && !hasSubscriberFn(ctx.windowId))
         writeOrphanLog(ctx.windowId, { level, msg })
     }
     else {
-      // 请求外 (启动/配置变更/未映射请求) → sink + broadcast
+      // Out of request (start/config change/unmapped request) → sink + broadcast
+
       if (sinkFn)
         sinkFn(level, msg)
       if (broadcastFn)
@@ -149,30 +171,37 @@ const channelStream = new Writable({
   },
 })
 
-// pino 级别设为 trace (发射所有) — 过滤交给 LogOutputChannel (每窗口独立)
-// 用户通过 VS Code 命令 "Developer: Set Log Level..." 或 Output 面板 UI 切换
+// pino level set to trace (emit all) — filtering is handed over to LogOutputChannel (independent per window)
+
+// Users switch through the VS Code command "Developer: Set Log Level..." or the Output panel UI
+
 export const logger = pino({ level: 'trace' }, channelStream)
 export const streamLogger = pino({ level: 'trace' }, channelStream)
 
 /**
- * 连接 LogOutputChannel。在 extension.activate() 中调用。
- * sink 签名: (level, msg) => channel[level](msg)
+ * Connect LogOutputChannel. Called in extension.activate().
+
+ * sink signature: (level, msg) => channel[level](msg)
+
  */
 export function initLogger(sink: LogSink): void {
   sinkFn = sink
 }
 
-/** 设置 SSE 广播回调 — server 启动后调用 */
+/** Set SSE broadcast callback — called after the server starts */
+
 export function setLogBroadcast(fn: (entry: LogEntry) => void): void {
   broadcastFn = fn
 }
 
-/** 设置 per-window SSE 推送回调 — server 启动后调用 */
+/** Set per-window SSE push callback - called after server starts */
+
 export function setLogPush(fn: (windowId: number, entry: LogEntry) => void): void {
   pushFn = fn
 }
 
-/** 设置订阅者查询回调 — 用于区分 Editor (有 SSE) vs Agent Window (无 SSE, 落盘) */
+/** Set subscriber query callback — used to distinguish Editor (with SSE) vs Agent Window (without SSE, disk placement) */
+
 export function setLogSubscriberCheck(fn: (windowId: number) => boolean): void {
   hasSubscriberFn = fn
 }

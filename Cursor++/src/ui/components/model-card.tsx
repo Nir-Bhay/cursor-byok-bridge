@@ -1,7 +1,7 @@
 import { Autocomplete } from './autocomplete'
 import { CustomSelect } from './custom-select'
 
-/** Level 选项按 Provider Type 分化 */
+/** Level options differentiated by Provider Type */
 const THINKING_LEVELS_ANTHROPIC = [
   { value: 'low', label: 'low' },
   { value: 'medium', label: 'medium' },
@@ -28,14 +28,14 @@ const QS_LEVELS_OPENAI = THINKING_LEVELS_OPENAI.map(l => l.value)
 const QS_LEVELS_GEMINI = THINKING_LEVELS_GEMINI.map(l => l.value)
 
 /**
- * 单个 Model 卡片 — 在 x-for="m in ..." 作用域内使用
+ * Single Model Card — Used within the x-for="m in ..." scope
  *
- * 文本/数字输入框使用 x-effect + activeElement 守卫:
- *   - 非焦点时: x-effect 同步 store 值到 DOM (外部变更 / 初始化)
- *   - 焦点时: 只由 x-on:input 写 store, 不回写 DOM, 避免光标跳动
+ * Text / number inputs use x-effect + activeElement guard:
+ *   - When unfocused: x-effect synchronizes store values to the DOM (external changes / initialization)
+ *   - When focused: only x-on:input writes to the store without re-writing the DOM, preventing cursor jumps
  *
- * apiModel 输入不再每次 keystroke 同步 m.id (会导致 x-for key 变化 → DOM 销毁重建 → 脱焦),
- * 改为 blur 时调用 syncModelId() 一次性同步。
+ * apiModel input no longer syncs m.id on every keystroke (which changed x-for keys -> destroyed/rebuilt DOM -> lost focus),
+ * and instead invokes syncModelId() on blur for a single atomic sync.
  */
 export function ModelCard() {
   return (
@@ -50,11 +50,11 @@ export function ModelCard() {
         >
           Thinking
         </span>
-        {/* 右对齐的 defaultOn 开关 — 控制模型是否注册到 Cursor 选择器。
-            stop 阻止点击冒泡触发折叠/展开 */}
+        {/* Right-aligned defaultOn toggle — Controls whether model is registered in Cursor picker list.
+            stop prevents click bubbling from toggling expand/collapse */}
         <label
           class="model-switch"
-          title="启用后模型出现在 Cursor 选择器列表中"
+          title="When enabled, the model appears in the Cursor selector list"
           {...{ 'x-on:click.stop': '' }}
         >
           <input
@@ -101,8 +101,8 @@ export function ModelCard() {
           <Autocomplete />
         </div>
 
-        {/* Display Name — Cursor 客户端所有 UI 路径 (picker / inputbox / command palette)
-            都走 clientDisplayName fallback, 不需要独立的 short name */}
+        {/* Display Name — All Cursor client UI pathways (picker / inputbox / command palette)
+            use clientDisplayName fallback and do not require separate short names */}
         <div class="field">
           <label>
             {'Display Name '}
@@ -139,18 +139,18 @@ export function ModelCard() {
             <input type="checkbox" x-bind:checked="m.thinking === true" x-on:change="$store.app.updateModelField(p.id, m.id, 'thinking', $event.target.checked)" />
             {' Thinking'}
           </label>
-          {/* ── Thinking 子控件 ──
-              thinking=false → 灰色提示
-              Anthropic → Level/Budget 模式切换器,互斥
-              OpenAI → Level 下拉 (thinking 开启时自动设 medium)
-              Gemini → Level/Budget 模式切换器,互斥 (Level 需 2.5+; Budget 兼容旧模型) */}
+          {/* ── Thinking Controls ──
+              thinking=false → Gray hint
+              Anthropic → Level/Budget mode switcher (mutually exclusive)
+              OpenAI → Level dropdown (auto-defaults to medium when thinking is enabled)
+              Gemini → Level/Budget mode switcher (Level requires 2.5+; Budget for legacy compatibility) */}
           <template x-if="!m.thinking">
             <div class="check thinking-sub-disabled">
               <span style="opacity:.35;font-size:10px">—</span>
             </div>
           </template>
 
-          {/* ── Anthropic: 模式选择 Level ↔ Budget ── */}
+          {/* ── Anthropic: Mode Selection Level ↔ Budget ── */}
           <template x-if="m.thinking && p.type === 'anthropic'">
             <div class="check thinking-mode-group">
               <div class="thinking-mode-tabs">
@@ -206,9 +206,9 @@ export function ModelCard() {
             </div>
           </template>
 
-          {/* ── Gemini: 模式选择 Level ↔ Budget ──
-              Level (thinkingLevel) 需 Gemini 2.5+; Budget (thinkingBudget tokens) 兼容旧模型并可精确控制。
-              后端 gemini.ts 优先级: budget > level > auto(-1)。 */}
+          {/* ── Gemini: Mode Selection Level ↔ Budget ──
+              Level (thinkingLevel) requires Gemini 2.5+; Budget (thinkingBudget tokens) is compatible with older models and allows exact token control.
+              Backend gemini.ts priority: budget > level > auto(-1). */}
           <template x-if="m.thinking && p.type === 'gemini'">
             <div class="check thinking-mode-group">
               <div class="thinking-mode-tabs">
@@ -224,7 +224,7 @@ export function ModelCard() {
                   class="thinking-mode-tab"
                   x-bind:class="{'active': !m.thinkingLevel && !!m.thinkingBudgetTokens}"
                   x-on:click="$store.app.setThinkingMode(p.id, m.id, 'budget')"
-                  title="thinkingBudget (兼容旧模型 / 精确控制)"
+                  title="thinkingBudget (compatible with legacy models / precise token budget)"
                 >
                   Budget
                 </button>
@@ -275,9 +275,9 @@ export function ModelCard() {
               <span style="color:var(--vscode-errorForeground);font-weight:normal" x-show="m.noMaxTokens !== true">*</span>
             </label>
             <div style="display:flex;align-items:center;gap:6px">
-              {/* Off 仅切换 noMaxTokens 标志, 不清空 maxOutputTokens —
-                  发送侧 (providerRuntime: noMaxTokens ? undefined : maxOutputTokens) 已守卫,
-                  保留值才能在取消 Off 后恢复, 且禁用态灰显原值更直观 */}
+              {/* Off only toggles the noMaxTokens flag without clearing maxOutputTokens —
+                  The sender side (providerRuntime: noMaxTokens ? undefined : maxOutputTokens) is guarded,
+                  retaining values allows restoration when Off is unchecked, and grayed out values are more intuitive */}
               <input
                 type="number"
                 x-effect="if(document.activeElement !== $el) $el.value = m.maxOutputTokens ?? ''"

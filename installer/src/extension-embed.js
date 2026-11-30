@@ -1,7 +1,9 @@
 /**
- * 将 vsix 解压安装到 Cursor.app/extensions/cursor2plus/
+ * Unzip vsix and install it to Cursor.app/extensions/cursor2plus/
+
  *
- * 使用 fflate (纯 JS, WASM 级性能) 解压，比 adm-zip 快 10x+。
+ * Use fflate (pure JS, WASM-level performance) to decompress, 10x+ faster than adm-zip.
+
  */
 import { unzipSync } from 'fflate';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';

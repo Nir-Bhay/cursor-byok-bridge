@@ -1,13 +1,19 @@
 /**
- * Summarization Prompt — 官方 Cursor summarize prompt（逆向提取）
+ * Summarization Prompt — Official Cursor summarize prompt (reverse extraction)
+
  *
- * 通过 prompt injection probe 从官方 Cursor 服务端提取的完整 summarize 指令。
- * 详见 analysis/official-summarize-prompt-reverse.md
+ * Complete summarize directive extracted from the official Cursor server via prompt injection probe.
+
+ * See analysis/official-summarize-prompt-reverse.md for details
+
  *
- * 架构：
+ * Architecture:
+
  * - SUMMARY_SYSTEM_PROMPT: LLM system message
- * - SUMMARY_USER_TEMPLATE: LLM user message 模板（包含 <summarization_request> 标签）
- * - buildSummaryUserMessage(): 将对话内容填入模板
+ * - SUMMARY_USER_TEMPLATE: LLM user message template (contains <summarization_request> tag)
+
+ * - buildSummaryUserMessage(): fill the conversation content into the template
+
  */
 
 export const SUMMARY_PROMPT_VERSION = 'v3.0-official';

@@ -141,10 +141,13 @@ Other requirements:
 };
 
 /**
- * 读取 ipynb 文件，修改指定 cell，返回完整的新文件内容。
+ * Read the ipynb file, modify the specified cell, and return the complete new file content.
+
  *
- * ipynb 格式: { cells: [{ cell_type, source: string[], ... }, ...], ... }
- * source 是行数组（每行末尾含 \n，最后一行可能不含）。
+ * ipynb format: { cells: [{ cell_type, source: string[], ... }, ...], ... }
+
+ * source is an array of lines (including \n at the end of each line, possibly without the last line).
+
  */
 export function applyNotebookEditToContent(
     rawContent: string,
@@ -161,7 +164,8 @@ export function applyNotebookEditToContent(
     }
 
     if (isNewCell) {
-        // 创建新 cell 并插入到指定位置
+        // create new cell and insert it into the specified position
+
         const cellType = cellLanguage === 'markdown' ? 'markdown' : 'code';
         const newCell: Record<string, unknown> = {
             cell_type: cellType,
@@ -175,12 +179,14 @@ export function applyNotebookEditToContent(
         };
         nb.cells.splice(cellIdx, 0, newCell);
     } else {
-        // 编辑现有 cell
+        // Edit existing cell
+
         if (cellIdx < 0 || cellIdx >= nb.cells.length) {
             throw new Error(`Cell index ${cellIdx} out of range (0..${nb.cells.length - 1})`);
         }
         const cell = nb.cells[cellIdx];
-        // source 可能是 string[] 或 string
+        // source may be string[] or string
+
         const currentSource = Array.isArray(cell.source)
             ? cell.source.join('')
             : String(cell.source ?? '');
@@ -195,7 +201,8 @@ export function applyNotebookEditToContent(
         );
     }
 
-    // 序列化时保持 ipynb 标准缩进（1 space）并以换行结尾
+    // Maintain ipynb standard indentation (1 space) and end with newline when serializing
+
     return JSON.stringify(nb, null, 1) + '\n';
 }
 

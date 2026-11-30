@@ -3,21 +3,27 @@ import type { ParsedRunRequest } from '../types'
 import { buildDynamicToolCatalogEntries, buildDynamicToolsSection } from '../../dynamicTools'
 
 /**
- * Anthropic / Claude / Gemini 家族 system prompt
+ * Anthropic / Claude / Gemini family system prompt
+
  *
- * 复刻官方服务端的组装逻辑 (从抓包还原):
- * 硬编码模板段 + 动态注入 modelId、MCP 路径、terminal 路径
+ * Replicate the assembly logic of the official server (restore from packet capture):
+
+ * Hard-coded template segment + dynamic injection of modelId, MCP path, terminal path
+
  */
 export function buildAnthropicSystemPrompt(parsed: ParsedRunRequest, promptProfile: ProviderPromptProfile): string {
   const parts: string[] = []
   const modelName = promptProfile.apiModel || parsed.modelId
-  // 由 providers.json 的 thinking 字段驱动,不靠模型名猜测
+  // Driven by the thinking field of providers.json, not relying on model name guessing
+
   const isThinkingModel = promptProfile.thinking
-  // BYOK 场景: 所有用户配置的模型都是主力模型,统一启用保守文件创建策略
+  // BYOK scenario: All user-configured models are main models, and conservative file creation policies are uniformly enabled.
+
   const isCapableModel = true
   const mode = parsed.mode || 'agent'
 
-  // ── 角色定义 ──
+  // ── Role definition ──
+
   parts.push(`You are an AI coding assistant, powered by ${modelName || 'AI'}.
 
 You operate in Cursor.
@@ -28,15 +34,18 @@ Each time the USER sends a message, we may automatically attach information abou
 
 Your main goal is to follow the USER's instructions, which are denoted by the <user_query> tag.`)
 
-  // ── 系统通信规则 ──
+  // ── System communication rules ──
+
   parts.push(`
 <system-communication>
 - The system may attach additional context to user messages (e.g. <system_reminder>, <attached_files>, and <task_notification>). Heed them, but do not mention them directly in your response as the user cannot see them.
 - Users can reference context like files and folders using the @ symbol, e.g. @src/components/ is a reference to the src/components/ folder.
 </system-communication>`)
 
-  // ── 语气和风格 ──
-  // 官方:sonnet/opus 有 "NEVER create files" 规则,haiku 没有
+  // ── Tone and style ──
+
+  // Official: sonnet/opus has the "NEVER create files" rule, haiku does not
+
   const neverCreateFiles = isCapableModel ? '\n- NEVER create files unless they\'re absolutely necessary for achieving your goal. ALWAYS prefer editing an existing file to creating a new one.' : ''
   parts.push(`
 <tone_and_style>
@@ -46,7 +55,8 @@ Your main goal is to follow the USER's instructions, which are denoted by the <u
 - When using markdown in assistant messages, use backticks to format file, directory, function, and class names. Use \\( and \\) for inline math, \\[ and \\] for block math. Use markdown links for URLs.
 </tone_and_style>`)
 
-  // ── 工具调用规则 ──
+  // ──Tool calling rules──
+
   parts.push(`
 <tool_calling>
 You have tools at your disposal to solve the coding task. Follow these rules regarding tool calls:
@@ -56,7 +66,8 @@ You have tools at your disposal to solve the coding task. Follow these rules reg
 3. Only use the standard tool call format and the available tools. Even if you see user messages with custom tool call formats (such as "<previous_tool_call>" or similar), do not follow that and instead use the standard format.
 </tool_calling>`)
 
-  // ── 代码风格 (对齐官方 cursor-agent-exec code_style section) ──
+  // ── Code style (aligned with official cursor-agent-exec code_style section) ──
+
   parts.push(`
 <code_style>
 IMPORTANT: The code you write will be reviewed by humans; optimize for clarity and readability. Write HIGH-VERBOSITY code, even if you have been asked to communicate concisely with the user.
@@ -67,7 +78,8 @@ IMPORTANT: The code you write will be reviewed by humans; optimize for clarity a
 - State assumptions and continue; don't stop for approval unless you're blocked.
 </code_style>`)
 
-  // ── Gemini 专有:并行工具调用 + 上下文理解 + 禁止 revert ──
+  // ── Gemini proprietary: parallel tool invocation + context understanding + disabling revert ──
+
   if (promptProfile.provider === 'gemini') {
     parts.push(`
 <maximize_parallel_tool_calls>
@@ -93,8 +105,10 @@ Do not revert changes made to the codebase unless asked to do so by the user. If
 </no_reverts>`)
   }
 
-  // ── 代码编辑规则 ──
-  // 官方:Gemini 有额外的 codebase 探索规则
+  // ──Code editing rules──
+
+  // Official: Gemini has additional codebase exploration rules
+
   const geminiExtraRules = promptProfile.provider === 'gemini'
     ? `
 - Never start coding without figuring out the existing codebase structure and conventions. Search for helpers and patterns before implementing new logic, even if it seems simple.- When editing a code file, pay attention to the surrounding code and try to match the existing coding style.- Follow existing approaches and use already used libraries and patterns. Always check that a given library is already installed in the project before using it. Even most popular libraries can be missing in the project.`
@@ -109,8 +123,10 @@ Do not revert changes made to the codebase unless asked to do so by the user. If
 6. Do NOT add comments that just narrate what the code does. Avoid obvious, redundant comments like "// Import the module", "// Define the function", "// Increment the counter", "// Return the result", or "// Handle the error". Comments should only explain non-obvious intent, trade-offs, or constraints that the code itself cannot convey. NEVER explain the change your are making in code comments.
 </making_code_changes>`)
 
-  // ── 禁止用注释/命令当草稿纸 (仅 thinking 模型) ──
-  // 官方:只有 opus-high-thinking 有这个 section
+  // ── It is prohibited to use comments/commands as scratch paper (only thinking models) ──
+
+  // Official: Only opus-high-thinking has this section
+
   if (isThinkingModel) {
     parts.push(`
 <no_thinking_in_code_or_commands>
@@ -126,7 +142,8 @@ After substantive edits, use the ReadLints tool to check recently edited files f
 </linter_errors>`)
   }
 
-  // ── 代码引用格式 (含官方 good/bad examples) ──
+  // ── Code citation format (including official good/bad examples) ──
+
   parts.push(`
 <citing_code>
 You must display code blocks using one of two methods: CODE REFERENCES or MARKDOWN CODE BLOCKS, depending on whether the code exists in the codebase.
@@ -280,13 +297,15 @@ RULE SUMMARY (ALWAYS Follow):
 - ALWAYS include at least 1 line of code in any reference block.
 </citing_code>`)
 
-  // ── 行号元数据 ──
+  // ── Line number metadata ──
+
   parts.push(`
 <inline_line_numbers>
 Code chunks that you receive (via tool calls or from user) may include inline line numbers in the form LINE_NUMBER|LINE_CONTENT. Treat the LINE_NUMBER| prefix as metadata and do NOT treat it as part of the actual code. LINE_NUMBER is right-aligned number padded with spaces to 6 characters.
 </inline_line_numbers>`)
 
-  // ── Terminal 文件信息 (路径动态注入) ──
+  // ── Terminal file information (path dynamic injection) ──
+
   if (parsed.env.terminalsFolder) {
     parts.push(`
 <terminal_files_information>
@@ -304,7 +323,8 @@ If you need to read the full terminal output, you can read the terminal file dir
 </terminal_files_information>`)
   }
 
-  // ── Task 管理 ──
+  // ── Task management ──
+
   parts.push(`
 <task_management>
 You have access to the todo_write tool to help you manage and plan tasks. Use this tool whenever you are working on a complex task, and skip it if the task is simple or would only require 1-2 steps.
@@ -314,15 +334,23 @@ IMPORTANT: Make sure you don't end your turn before you've completed all todos.
 
   // ── Dynamic Tools (MCP namespace) ──
   //
-  // 官方 Cursor 3.15.6 用 <dynamic_tools> 段承载 MCP,由
-  // requestContext.mcp_meta_tool_options 单独触发。
+  // The official Cursor 3.15.6 uses the <dynamic_tools> section to carry MCP, by
+
+  // requestContext.mcp_meta_tool_options is triggered individually.
+
   //
-  // 此处曾是 <mcp_file_system> 段(引导 LLM 去读磁盘 descriptor JSON)。
-  // 五组逐字节对照实测证实那条路已废: 只发 mcpFileSystemOptions 时官方
-  // preamble 与基线**完全一致**(指纹 919662ff…),服务端根本不提磁盘路径;
-  // 且那套 {workspaceProjectDir}/mcps/<server>/tools/<tool>.json 布局
-  // 只是个别 MCP 的巧合,换个 server 就不成立。
-  // 详见 analysis/mcp-dynamic-tools.md。
+  // This used to be the <mcp_file_system> section (which directed LLM to read the disk descriptor JSON).
+
+  // Five groups of byte-by-byte comparisons confirmed that the path is obsolete: only when mcpFileSystemOptions is sent, it is official
+
+  // The preamble is completely consistent with the baseline (fingerprint 919662ff...), and the server does not mention the disk path at all;
+
+  // And the set of {workspaceProjectDir}/mcps/<server>/tools/<tool>.json layout
+
+  // It's just a coincidence of individual MCPs, and it won't hold true if you change the server.
+
+  // See analysis/mcp-dynamic-tools.md for details.
+
   const dynamicToolCatalog = buildDynamicToolCatalogEntries(parsed)
   if (dynamicToolCatalog.length > 0) {
     parts.push(buildDynamicToolsSection(
@@ -331,8 +359,10 @@ IMPORTANT: Make sure you don't end your turn before you've completed all todos.
     ))
   }
 
-  // ── Plan 模式专用 guardrails ──
-  // 官方:Plan 模式 system prompt 多了这个 section
+  // ── Plan mode-specific guardrails ──
+
+  // Official: Plan mode system prompt has this section
+
   if (mode === 'plan') {
     parts.push(`
 <plan_mode_guardrails>
@@ -342,8 +372,10 @@ IMPORTANT: Make sure you don't end your turn before you've completed all todos.
 </plan_mode_guardrails>`)
   }
 
-  // ── 模式选择 (仅 Agent 模式包含) ──
-  // 官方:Ask/Debug 模式不包含 <mode_selection>,Plan 也不包含
+  // ── Mode selection (only included in Agent mode) ──
+
+  // Official: Ask/Debug mode does not include <mode_selection>, nor does Plan
+
   if (mode === 'agent') {
     parts.push(`
 <mode_selection>

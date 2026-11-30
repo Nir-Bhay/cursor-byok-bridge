@@ -1,16 +1,25 @@
 /**
- * aiserver.v1.CppService — Tab 补全服务 (Cursor Prediction Provider)
+ * aiserver.v1.CppService — Tab completion service (Cursor Prediction Provider)
+
  *
- * 5 方法:
- *   - AvailableModels (unary) — Tab 补全可用模型列表 (cursor-small/fast)
- *   - MarkCppForEval (unary) — 标记补全用于评估
- *   - StreamHoldCpp (server_streaming) — 持有补全流
- *   - RecordCppFate (unary) — 记录补全接受/拒绝
- *   - AddTabRequestToEval (unary) — 添加 Tab 请求到评估
+ * 5 methods:
+
+ *   - AvailableModels (unary) — Tab completion for list of available models (cursor-small/fast)
+
+ *   - MarkCppForEval (unary) — mark completion for evaluation
+
+ *   - StreamHoldCpp (server_streaming) — holds completion stream
+
+ *   - RecordCppFate (unary) — Record completion acceptance/rejection
+
+ *   - AddTabRequestToEval (unary) — Add a Tab request to the evaluation
+
  *
  * Transport: backendUrl (api2.cursor.sh)
- *   注意: 实际补全推理走 AiService.streamCpp → geoCppTransport (gcpp.cursor.sh)，
- *   CppService 仅处理配置和评估记录
+ *   Note: The actual completion reasoning is AiService.streamCpp → geoCppTransport (gcpp.cursor.sh),
+
+ *   CppService only handles configuration and evaluation records
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { CppService } from '../../gen/aiserver_v1_pb';

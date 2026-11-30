@@ -119,7 +119,8 @@ function prepareAgentHostPatch(paths, log) {
   }
   const patchedByFile = new Map(originalByFile);
 
-  // 先剥离旧版本路由块, 避免新旧 payload 叠加 (见 node-http11-router.js stripLegacyRouterPayload)
+  // First, strip the old version of the routing block to avoid overlapping the old and new payloads (see node-http11-router.js stripLegacyRouterPayload)
+
   let entry = stripLegacyRouterPayload(patchedByFile.get(paths.agentHostMain));
   if (!isNodeHttp11RouterPatched(entry, AGENT_HOST_ROUTER_MARKER)) {
     entry = buildAgentHostRouter() + entry;
@@ -141,8 +142,10 @@ function prepareAgentHostPatch(paths, log) {
     log?.(`  Agent WebSocket disabled in content-matched chunk: ${basename(file)}`);
   }
 
-  // Turn 路由守卫 (3.16.29+): BYOK 接管 RunSSE 时把 managed-local eligible 改走 connect。
-  // 3.16.29–3.18.25 在懒加载 chunk, 3.19.19+ 在 main.js —— 按内容扫描全部 dist 文件。
+  // Turn route guard (3.16.29+): Change managed-local eligible to connect when BYOK takes over RunSSE.
+
+  // 3.16.29–3.18.25 in lazy loading chunk, 3.19.19+ in main.js - scan all dist files by content.
+
   const distFiles = listDistJavaScript(paths).map(file => ({ file, source: patchedByFile.get(file) ?? readFileSync(file, 'utf-8') }));
   const { required: turnRouteRequired } = assertTurnRouteShape(distFiles);
   let turnRouteTargets = 0;
@@ -221,7 +224,8 @@ export function inspectAgentHostPatch(paths) {
   const router = Boolean(entry) && isNodeHttp11RouterPatched(entry, AGENT_HOST_ROUTER_MARKER);
   const wait = Boolean(entry) && hasActivateWait(entry);
 
-  // Turn 路由守卫: 存在 eligible 分支的文件必须全部已守卫
+  // Turn routing guard: All files in the eligible branch must be guarded
+
   let turnRouteRequired = false;
   let turnRoute = true;
   try {

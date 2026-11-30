@@ -225,11 +225,14 @@ describe('parseRunRequest — Step 1 field coverage', () => {
         },
         mcpTools: {
           mcpTools: [
-            // name = `${serverIdentifier}-${toolName}` — 前缀剥离路径
+            // name = `${serverIdentifier}-${toolName}` — prefix stripped path
+
             { name: 'mcp_files_abc-read_file', providerIdentifier: 'Files', toolName: 'read_file' },
-            // name 不含 identifier 前缀 — 走 serverName 反查兜底
+            // The name does not contain the identifier prefix - use serverName to check the details.
+
             { name: 'legacy_tool', providerIdentifier: 'Files', toolName: 'legacy_tool' },
-            // 两条来源都命不中 — 应为空串,不抛错
+            // Both sources are missed - should be an empty string, no error will be thrown
+
             { name: 'orphan', providerIdentifier: 'Unknown', toolName: 'orphan' },
           ],
         },
@@ -272,8 +275,10 @@ describe('parseRunRequest — Step 1 field coverage', () => {
         modelDetails: { modelId: 'm' },
       },
     })
-    // source 缺省的 global rule 属于 workspace always-applied，而不是 User Rule；
-    // content-only legacy rule 无路径可 Read，保留 eager user fallback。
+    // The default global rule of source belongs to workspace always-applied, not User Rule;
+
+    // content-only legacy rule has no path to read and retains eager user fallback.
+
     expect(parsed.userRules).toContain('bare rule')
     expect(parsed.alwaysRules.map(rule => rule.content)).toEqual([
       'Always reply in Chinese',

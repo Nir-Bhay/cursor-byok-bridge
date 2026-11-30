@@ -26,8 +26,10 @@ export type CursorToolType =
     | 'semSearchToolCall';
 
 /**
- * 按 LLM 工具名查找并构建 toolCallStarted 帧的 args。
- * 第一参数是 LLM tool name（alias），不是 cursorToolType。
+ * Find and build the args of the toolCallStarted frame by the LLM tool name.
+
+ * The first parameter is the LLM tool name (alias), not the cursorToolType.
+
  */
 export function buildToolArgs(
     llmToolName: string,

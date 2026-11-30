@@ -1,30 +1,42 @@
 /**
- * Agent Host turn 路由守卫 (Cursor 3.16.29+).
+ * Agent Host turn Route Guard (Cursor 3.16.29+).
+
  *
- * Agent Host 在每个 turn 前选择运行时:
- *   - connect       → agent.v1.AgentService/RunSSE           (BYOK server 已实现)
- *   - managed-local → aiserver.v1.InferenceService/RunInferenceSSE (BYOK 未实现, 直发官方)
- * 判定链 (gate agent_host_local_loop 开启 + 模型无 apiKey 凭据 …) 最终落到
- * `{runtime:"managed-local",reason:"eligible"}`。BYOK 模型来自 AvailableModels, 不带凭据,
- * 于是被送往 managed-local → 官方 → "Taking longer than expected" / Unknown model ID (Issue #34)。
+ * Agent Host selects the runtime before each turn:
+
+ *   - connect → agent.v1.AgentService/RunSSE (BYOK server has been implemented)
+
+ *   - managed-local → aiserver.v1.InferenceService/RunInferenceSSE (BYOK not implemented, direct to official)
+
+ * The decision chain (gate agent_host_local_loop is on + the model has no apiKey credentials...) finally falls to
+
+ * `{runtime:"managed-local",reason:"eligible"}`. BYOK models from AvailableModels, without credentials,
+
+ * So it was sent to managed-local → official → "Taking longer than expected" / Unknown model ID (Issue #34).
+
  *
- * 改写: 仅当 BYOK 接管 RunSSE 时 (同进程路由 payload 暴露的 __byokRpcRouted, 随 routes.json 热更新)
- * 才改为 Cursor 自己给「带凭据模型」用的 connect 分支; BYOK OFF 时原分支不变, 官方 local-loop 照常。
+ * Rewritten: only when BYOK takes over RunSSE (__byokRpcRouted exposed by the same process routing payload, hot updated with routes.json)
+
+ * It was changed to the connect branch used by Cursor itself for the "with credential model"; when BYOK OFF, the original branch remains unchanged, and the official local-loop remains as usual.
+
  *
  *   {runtime:"managed-local",reason:"eligible"}
  *   ⇒ (globalThis.__byokRpcRouted&&globalThis.__byokRpcRouted("/agent.v1.AgentService/RunSSE")
  *        ? {runtime:"connect",reason:"byok-connect-routed",disposition:"fallback"}
  *        : {runtime:"managed-local",reason:"eligible"})
  *
- * 版本边界: 3.16.29–3.18.25 位于懒加载 chunk, 3.19.19+ 在 dist/main.js; 守卫按内容扫描全部 dist 文件。
- * 定位用 AST (对象字面量恰好两个属性且值为字面量), 不用正则; 有路由指纹却找不到目标 → 抛错 (fail closed)。
+ * Version boundaries: 3.16.29–3.18.25 in lazy loading chunk, 3.19.19+ in dist/main.js; guards scan all dist files by content.
+
+ * Use AST for positioning (the object literal has exactly two attributes and the value is a literal), no regular expression is used; there is a routing fingerprint but the target cannot be found → throw an error (fail closed).
+
  */
 import * as acorn from 'acorn';
 import * as walk from 'acorn-walk';
 
 export const TURN_ROUTE_MARKER = '__byokTurnRouteGuard';
 const ROUTED_PATH = '/agent.v1.AgentService/RunSSE';
-// 路由模块指纹: 3.19.19+ logger 名 local-loop-turn-router; 3.16.29–3.18.25 为 turn-routing
+// Routing module fingerprint: 3.19.19+ logger name local-loop-turn-router; 3.16.29–3.18.25 is turn-routing
+
 const ROUTER_FINGERPRINTS = ['local-loop-turn-router', 'agent-host:turn-routing'];
 const CONNECT_ROUTE = '{runtime:"connect",reason:"byok-connect-routed",disposition:"fallback"}';
 
@@ -39,7 +51,8 @@ function parseBundle(source, label) {
 
 const keyName = p => (p.key?.type === 'Identifier' ? p.key.name : (p.key?.type === 'Literal' ? p.key.value : null));
 
-/** 目标: 恰好 {runtime:"managed-local", reason:"eligible"} 两个属性, 值为字符串字面量 */
+/** Goal: Exactly {runtime:"managed-local", reason:"eligible"} two attributes, the value is a string literal */
+
 function isEligibleRoute(node) {
   if (node.type !== 'ObjectExpression' || node.properties.length !== 2) return false;
   const props = {};
@@ -50,7 +63,8 @@ function isEligibleRoute(node) {
   return props.runtime === 'managed-local' && props.reason === 'eligible';
 }
 
-/** 是否已被本守卫包住: 父节点为三元表达式且 test 引用 __byokRpcRouted */
+/** Whether it has been wrapped by this guard: the parent node is a ternary expression and test refers to __byokRpcRouted */
+
 function isGuarded(ancestors, source) {
   const parent = ancestors[ancestors.length - 2];
   return parent?.type === 'ConditionalExpression'
@@ -72,12 +86,14 @@ function scanTurnRoutes(source, label) {
   return { unguarded, guarded };
 }
 
-/** 文件是否包含 turn 路由代码 (内容指纹 + 目标字面量) */
+/** Whether the file contains turn routing code (content fingerprint + target literal) */
+
 export function hasTurnRouter(source) {
   return ROUTER_FINGERPRINTS.some(f => source.includes(f)) && source.includes('"managed-local"');
 }
 
-/** 可能承载 eligible 分支的文件 (chunk 里不一定带 logger 名, 以字面量预筛) */
+/** Files that may contain eligible branches (the logger name may not be included in the chunk, and it is pre-screened with literals) */
+
 export function mayContainTurnRoute(source) {
   return source.includes('"managed-local"') && source.includes('"eligible"');
 }
@@ -108,8 +124,10 @@ export function guardTurnRoute(source, label = 'Agent Host bundle') {
 }
 
 /**
- * 跨文件校验: 带路由指纹的文件集合中至少要有一个 eligible 目标 (已守卫或可守卫)。
- * 指纹在而目标为零 = 版本改写了判定形态, 不能当作「无需补丁」静默跳过。
+ * Cross-file verification: There must be at least one eligible target (guarded or guardable) in the file collection with routing fingerprints.
+
+ * The fingerprint is present but the target is zero = the version has rewritten the judgment mode and cannot be silently skipped as "no patch required".
+
  * @param {Array<{ file: string, source: string }>} files
  */
 export function assertTurnRouteShape(files) {

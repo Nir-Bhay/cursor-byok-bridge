@@ -1,14 +1,20 @@
 /**
- * knowledge-base.json 本地 CRUD
+ * knowledge-base.json local CRUD
+
  *
- * 对应 Cursor 客户端 knowledgeBaseService 的后端存储。
- * 官方服务端把 items 存在用户账户云端;BYOK 这里用本地 JSON 替代。
+ * Corresponds to the backend storage of Cursor client knowledgeBaseService.
+
+ * The official server stores items in the user account cloud; BYOK uses local JSON instead.
+
  *
- * 数据形态:
+ * Data form:
+
  *   { items: [ { id, knowledge, title, createdAt, isGenerated } ] }
  *
- * 对外提供 list / add / update / remove,语义对齐 aiserver.v1.AiService
- * knowledgeBase{List,Add,Update,Remove} 四个端点。
+ * Provide external list / add / update / remove, semantic alignment aiserver.v1.AiService
+
+ * knowledgeBase{List,Add,Update,Remove} four endpoints.
+
  */
 import { randomUUID } from 'node:crypto'
 import { logger } from '../logger'
@@ -51,11 +57,15 @@ function normalize(loaded: { items?: unknown } | null): KnowledgeBaseFile {
 }
 
 /**
- * 读取所有 items;文件不存在 / 损坏返回空数组。
+ * Read all items; returns empty array if file does not exist/is corrupted.
+
  *
- * 自愈: 如果检测到内容完全相同的重复条目 (title + knowledge),
- * 仅保留最早的一份并自动清理文件。这处理了 addKnowledgeItem
- * 幂等化之前累积的历史重复数据。
+ * Self-healing: If duplicate entries with identical content (title + knowledge) are detected,
+
+ * Keep only the oldest copy and automatically clean files. This handles addKnowledgeItem
+
+ * Historical duplicate data accumulated before idempotent.
+
  */
 export function listKnowledgeItems(): KnowledgeItem[] {
   const path = getKnowledgeBaseFilePath()
@@ -85,13 +95,18 @@ export function listKnowledgeItems(): KnowledgeItem[] {
 }
 
 /**
- * 追加一条 item,返回新生成的 id。
+ * Append an item and return the newly generated id.
+
  *
- * 幂等性保障: 若已存在内容完全相同 (knowledge + title) 的 item,
- * 返回已有 item 而不追加。这对齐官方 server 对 maybeAddOldUserRules()
- * 等重复迁移调用的去重行为 — 客户端在每次启动时都会调用
+ * Idempotence guarantee: If an item with exactly the same content (knowledge + title) already exists,
+
+ * Returns existing item without appending. This aligns with the official server for maybeAddOldUserRules()
+
+ * Deduplication behavior of waiting for repeated migration calls - the client will call it every time it starts
+
  * knowledgeBaseAdd("Migrated User Rules", personalContext),
- * 官方云端通过账户级唯一约束去重, BYOK 需要在存储层做同样的事。
+ * The official cloud removes duplication through account-level unique constraints, and BYOK needs to do the same thing at the storage layer.
+
  */
 export async function addKnowledgeItem(input: {
   knowledge: string
@@ -104,7 +119,8 @@ export async function addKnowledgeItem(input: {
     const titleNorm = input.title.trim() || '[Untitled]'
     const knowledgeNorm = input.knowledge
 
-    // 幂等: 内容相同的 item 不重复创建
+    // Idempotent: items with the same content are not created repeatedly
+
     const existing = file.items.find(
       it => it.title === titleNorm && it.knowledge === knowledgeNorm,
     )
@@ -127,7 +143,8 @@ export async function addKnowledgeItem(input: {
   })
 }
 
-/** 按 id 更新 knowledge + title。 */
+/** Update knowledge + title by id. */
+
 export async function updateKnowledgeItem(id: string, patch: { knowledge?: string, title?: string }): Promise<boolean> {
   const path = getKnowledgeBaseFilePath()
   return withSerial(path, () => {
@@ -145,7 +162,8 @@ export async function updateKnowledgeItem(id: string, patch: { knowledge?: strin
   })
 }
 
-/** 按 id 删除,返回是否命中。 */
+/** Delete by id and return whether it is hit. */
+
 export async function removeKnowledgeItem(id: string): Promise<boolean> {
   const path = getKnowledgeBaseFilePath()
   return withSerial(path, () => {

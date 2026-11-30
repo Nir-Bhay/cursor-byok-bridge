@@ -10,7 +10,8 @@ import { createEphemeralSession } from '../handlers/agent/session'
 import { reply, stubModel } from './doubles'
 import { frameKind, useTempAgentDatabase } from './helpers'
 
-/** 两个 200K 窗口的模型, 只差输出上限 (默认的 8192 / 配了 64000); 另有一个 128K 窗口的 */
+/** Two models with 200K windows, only different from the output upper limit (default 8192 / equipped with 64000); another one with 128K windows */
+
 const PROVIDERS: ProvidersConfig = {
   $schemaVersion: 1,
   providers: [{
@@ -55,7 +56,8 @@ async function* callTools(inputTokens: number, ...calls: ToolCall[]): AsyncGener
   yield { type: 'done', stopReason: 'tool_use', usage: { inputTokens, outputTokens: 50 } }
 }
 
-/** 在一个新会话里发一条消息并跑完整个循环, 模型由 answer 充当 (见 stubModel) */
+/** Send a message in a new session and run the entire loop, the model is acted by answer (see stubModel) */
+
 async function run(modelId: string, answer: ModelAnswer) {
   const model = stubModel(modelId, answer)
   const session = createEphemeralSession(`run-loop-${Math.random()}`)
@@ -74,8 +76,10 @@ async function run(modelId: string, answer: ModelAnswer) {
 }
 
 it('reserves the model\'s real output limit when deciding to compact', async () => {
-  // 200K 窗口: 按默认的 8192 输出预留, 触发线是 171,808; 按配置的 64000 (预留封顶 20K) 是 160,000。
-  // 第二轮模型上报占用 165K —— 只有后者该触发。(第一轮是铺垫: 得先有一轮能被摘要取代的历史)
+  // 200K window: According to the default 8192 output reservation, the trigger line is 171,808; according to the configured 64000 (reservation capped at 20K) is 160,000.
+
+  // The second round of model reporting occupies 165K - only the latter should be triggered. (The first round is foreshadowing: there must first be a round of history that can be replaced by the abstract)
+
   const answer = (attempt: number) => attempt <= 2 ? callTools(attempt === 1 ? 1_000 : 165_000, todoWrite(`call_${attempt}`)) : reply('done')
 
   const withDefaultOutput = await run('default-output', answer)
@@ -86,8 +90,10 @@ it('reserves the model\'s real output limit when deciding to compact', async () 
 })
 
 it('counts the tool results of the current round on top of the usage the model reported', async () => {
-  // 第二轮模型上报占用 150K, 离 171,808 的触发线还差两万多。这一轮 30 个工具结果各约 1K token ——
-  // 而全部消息的估算远小于 150K, 只取两者较大值的话占用纹丝不动, 不会触发。
+  // The second round of model reporting occupied 150K, which is still more than 20,000 short of the trigger line of 171,808. The results of this round of 30 tools are about 1K tokens each——
+
+  // The estimate of all messages is far less than 150K. If you only take the larger value of the two, the occupancy will not change and will not be triggered.
+
   const calls = Array.from({ length: 30 }, (_, i): ToolCall => ({
     id: `call_${i}`,
     name: 'TodoWrite',
@@ -104,8 +110,10 @@ it('counts the tool results of the current round on top of the usage the model r
 })
 
 it('lets the usage the model reports bring an inflated estimate back down', async () => {
-  // 第一轮上报 100K, 60 个工具结果各约 1K token 叠上去, 估算到了 160K。第二轮模型上报 110K ——
-  // 以它为准再叠 15 个结果是 125K, 不触线; 只增不减的话是 160K 再叠 15K, 越过 171,808。
+  // The first round of reporting was 100K, and each of the 60 tool results was stacked with about 1K tokens, and the total was estimated to be 160K. Second round of model submission 110K ——
+
+  // Based on this, the result of stacking 15 more times is 125K, without touching the line; if it only increases but does not decrease, it is 160K, and then stacks 15K, crossing 171,808.
+
   const calls = (count: number) => Array.from({ length: count }, (_, i): ToolCall => ({
     id: `call_${count}_${i}`,
     name: 'TodoWrite',
@@ -121,7 +129,8 @@ it('lets the usage the model reports bring an inflated estimate back down', asyn
   expect(compactedAfter).toEqual([])
 })
 
-/** 工具定义之类的固定开销: 模型上报的用量里有, 消息估算里没有 */
+/** Fixed overhead such as tool definition: included in the usage reported by the model, not included in the message estimate */
+
 const SCAFFOLD_TOKENS = 25_000
 
 function promptTokens(request: LLMStreamRequest): number {
@@ -129,8 +138,10 @@ function promptTokens(request: LLMStreamRequest): number {
 }
 
 /**
- * 一个如实上报用量的模型: 前 rounds 轮每轮并行调 callsPerRound 次工具,
- * 每次调用本身约 tokensPerCall 个 token, 之后收尾。
+ * A model that reports usage truthfully: the tool callsPerRound times in parallel during each of the first rounds.
+
+ * Each call itself is about tokensPerCall tokens, and then ends.
+
  */
 function longToolChain(rounds: number, tokensPerCall: number, callsPerRound = 1) {
   return async function* (attempt: number, request: LLMStreamRequest): AsyncGenerator<LLMStreamEvent> {
@@ -149,13 +160,15 @@ function longToolChain(rounds: number, tokensPerCall: number, callsPerRound = 1)
   }
 }
 
-/** 相邻两次压缩之间隔了几轮对话 */
+/** There are several rounds of dialogue between two adjacent compressions. */
+
 function gapsBetween(compactedAfter: number[]): number[] {
   return compactedAfter.slice(1).map((after, i) => after - compactedAfter[i]!)
 }
 
 it('gets through a 40-round tool chain in a 128K window without overflowing or compacting every round', async () => {
-  // 每轮约 9K token, 40 轮共 36 万 —— 是窗口的近三倍, 不压缩一定超窗
+  // Each round is about 9K tokens, 40 rounds totaling 360,000 - nearly three times the window, which will definitely exceed the window without compression.
+
   const { frames, conversationRequests, compactedAfter } = await run('small-window', longToolChain(40, 8_000))
 
   expect(frames).toContain('textDelta')
@@ -164,13 +177,16 @@ it('gets through a 40-round tool chain in a 128K window without overflowing or c
   expect(compactedAfter.length).toBeGreaterThanOrEqual(2)
   expect(compactedAfter.length).toBeLessThan(40 / 3)
   expect(Math.min(...gapsBetween(compactedAfter))).toBeGreaterThanOrEqual(3)
-  // 压缩了好几次之后, 每次请求里仍有用户的原话, 而不只是摘要里的转述
+  // After compressing several times, each request still contains the user's original words, not just the paraphrase in the summary.
+
   expect(conversationRequests.every(request => JSON.stringify(request.messages).includes('do the work'))).toBe(true)
 })
 
 it('does not compact after every round when rounds of parallel tool calls are large', async () => {
-  // 每轮并行调 3 次工具, 共约 27K token、4 条历史。压缩时若按条数留下最近 6 条 (补齐配对后是两整轮,
-  // 5.4 万), 加上固定开销已近 8 万, 下一轮必定再次触线 —— 每轮都压一次。
+  // Each round of tool adjustments is performed three times in parallel, with a total of approximately 27K tokens and 4 histories. When compressing, if the most recent 6 items are left according to the number of items (after completing the matching, it is two full rounds,
+
+  // 54,000), plus fixed expenses of nearly 80,000, the line will definitely be touched again in the next round - once every round.
+
   const { frames, conversationRequests, compactedAfter } = await run('small-window', longToolChain(12, 8_000, 3))
 
   expect(frames).toContain('textDelta')

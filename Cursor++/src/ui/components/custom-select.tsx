@@ -1,17 +1,27 @@
 /**
- * CustomSelect — 完全自定义样式的下拉选择器, 替代浏览器原生 <select>
+ * CustomSelect — A fully customizable drop-down selector that replaces the browser's native <select>
+
  *
- * 原生 <select> 的 <option> 展开面板由浏览器接管, 无法用 CSS 覆盖。
- * 这里用 div + Alpine.js 状态实现, 样式完全跟随 VS Code 主题变量。
+ * The <option> expansion panel of native <select> is taken over by the browser and cannot be overridden with CSS.
+
+ * This is implemented using div + Alpine.js state, and the style completely follows the VS Code theme variables.
+
  *
- * 特性:
- *   - 点击 trigger 展开/收起
- *   - 点击选项后关闭 + 触发 changeExpr
- *   - 点击外部自动关闭
- *   - ESC 关闭
- *   - 键盘上下键导航 + Enter 选中
+ * Features:
+
+ *   - Click trigger to expand/collapse
+
+ *   - Close after clicking option + trigger changeExpr
+
+ *   - Click outside to automatically close
+
+ *   - ESC close
+
+ *   - Keyboard up and down keys navigation + Enter to select
+
  *
- * 用法:
+ * Usage:
+
  *   <CustomSelect
  *     valueExpr="$store.app.getDraft(p.id).type"
  *     changeExpr="$store.app.updateField(p.id, 'type', $value)"
@@ -21,7 +31,8 @@
  *     ]}
  *   />
  *
- *   changeExpr 中的 $value 占位符会被替换为选中项的值字符串字面量 (带引号)。
+ *   The $value placeholder in changeExpr is replaced with the value string literal (quoted) of the selected item.
+
  */
 
 export interface CustomSelectOption {
@@ -30,10 +41,12 @@ export interface CustomSelectOption {
 }
 
 export interface CustomSelectProps {
-  /** Alpine 表达式读取当前值 */
+  /** Alpine expression reads the current value */
+
   valueExpr: string
   /**
-   * 选中时触发的 Alpine 表达式; $value 占位符替换为字面量值
+   * Alpine expression triggered when selected; $value placeholder replaced with literal value
+
    * e.g. "$store.app.updateField(p.id, 'type', $value)"
    */
   changeExpr: string
@@ -43,8 +56,10 @@ export interface CustomSelectProps {
 }
 
 export function CustomSelect({ valueExpr, changeExpr, options, placeholder, title }: CustomSelectProps) {
-  // 构造"读当前值 → 查 label"的 Alpine 表达式 (不依赖 store 辅助方法, 表达式自包含)
-  // 结果: 三元链 ${valueExpr}==='a'?'A':(${valueExpr}==='b'?'B':placeholder)
+  // Construct an Alpine expression of "read current value → check label" (does not rely on the store auxiliary method, the expression is self-contained)
+
+  // Result: ternary chain ${valueExpr}==='a'?'A':(${valueExpr}==='b'?'B':placeholder)
+
   const labelExpr = options.reduceRight(
     (acc, opt) => `(${valueExpr})===${JSON.stringify(opt.value)}?${JSON.stringify(opt.label)}:${acc}`,
     JSON.stringify(placeholder ?? ''),

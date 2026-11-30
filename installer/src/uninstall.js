@@ -9,8 +9,10 @@
  *   5. Restore inject group (product.json → workbench.js)
  *   6. Remove extensions/cursor2plus/
  *
- * local-mode 是游离于主 installer 之外的特殊工具，
- * 只通过 `ccursor local-mode` / `ccursor local-mode-off` 管理。
+ * local-mode is a special tool independent of the main installer.
+
+ * Only managed via `ccursor local-mode` / `ccursor local-mode-off`.
+
  */
 import { join } from 'path';
 import { findCursorPathsDetailed, formatDiagnostic } from './detect.js';
@@ -42,37 +44,43 @@ export async function uninstall() {
 
   const singletonJs = join(paths.appRoot, 'out', 'vs', 'code', 'electron-utility', 'alwaysLocalSingleton', 'alwaysLocalSingletonMain.js');
 
-  // 1. 倒序恢复 katex 组
+  // 1. Restore katex group in reverse order
+
   info('Restoring katex patches...');
   for (const file of [paths.productJson, workbenchHtml]) {
     if (restoreBackup(file, 'katex', info)) restored++;
   }
 
-  // 2. 倒序恢复 Cursor 3.9 proxy sync 组
+  // 2. Restore Cursor 3.9 proxy sync group in reverse order
+
   info('Restoring proxy-39 patches...');
   for (const file of [paths.productJson, singletonJs]) {
     if (restoreBackup(file, 'proxy-39', info)) restored++;
   }
 
-  // 3. 倒序恢复独立 Agent Host transport 组
+  // 3. Restore the independent Agent Host transport group in reverse order
+
   info('Restoring agent-host patches...');
   for (const file of [paths.productJson, ...getAgentHostBackupTargets(paths)]) {
     if (restoreBackup(file, 'agent-host', info)) restored++;
   }
 
-  // 4. 倒序恢复 always-local 组
+  // 4. Restore the always-local group in reverse order
+
   info('Restoring always-local patches...');
   for (const file of [paths.productJson, paths.extensionHostJs, paths.alwaysLocalMain]) {
     if (restoreBackup(file, 'always-local', info)) restored++;
   }
 
-  // 5. 倒序恢复 inject 组 (glass → desktop → product.json, checksum 正确还原)
+  // 5. Restore the inject group in reverse order (glass → desktop → product.json, checksum restored correctly)
+
   info('Restoring inject patches...');
   for (const file of [paths.productJson, paths.glassJs, paths.workbenchJs]) {
     if (restoreBackup(file, 'inject', info)) restored++;
   }
 
-  // 6. 删除扩展
+  // 6. Remove extensions
+
   removeExtension(paths, info);
 
   console.log('');

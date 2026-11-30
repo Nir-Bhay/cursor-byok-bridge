@@ -1,18 +1,25 @@
 /**
- * 跨 Provider 消息转换 / 修复
+ * Cross-Provider message transformation/repair
+
  *
- * 目标:
- *   1. tool call ID 标准化
- *   2. Anthropic legacy user.tool_result[] ↔ canonical tool role 互转
- *   3. 修复 assistant(tool_use...) ↔ tool_result 的配对/顺序
- *   4. 跨 provider thinking 降级
+ * Goal:
+
+ *   1. Tool call ID standardization
+
+ *   2. Anthropic legacy user.tool_result[] ↔ canonical tool role interchange
+
+ *   3. Fix the pairing/order of assistant(tool_use...) ↔ tool_result
+
+ *   4. Cross-provider thinking downgrade
+
  */
 import type { ProviderType as DefaultsProviderType } from '../../data/defaults'
 import { findToolByAlias, listBuiltinLlmTools } from '../agent/toolkit/registry'
 import { getProviderToolCatalog } from './toolCatalog'
 import type { LLMContentBlock, LLMMessage } from './types'
 
-// ── shortHash: 确定性短哈希 (对标 Pi utils/hash.ts) ──
+// ── shortHash: deterministic short hash (compared to Pi utils/hash.ts) ──
+
 
 export function shortHash(str: string): string {
   let h1 = 0xdeadbeef
@@ -282,16 +289,22 @@ function normalizeIdsAndThinking(messages: LLMMessage[], targetProvider: Provide
           }
           else if (block.type === 'thinking') {
             if (targetProvider === 'openai-chat') {
-              // OpenAI Chat 不支持 thinking 块 — 降级为 text
+              // OpenAI Chat does not support thinking blocks — downgraded to text
+
               signedThinkingDowngraded++
               if (block.text) transformedContent.push({ type: 'text', text: block.text })
             }
             else if (targetSourceModel && block.sourceModel && block.sourceModel !== targetSourceModel) {
-              // 跨模型: signature 不兼容。目标分化:
-              //   openai-responses → 降级为 text (codec 只回传合法 reasoning item signature,
-              //     无 signature 的 thinking 块会被跳过, 文本会静默丢失)
-              //   anthropic/gemini → 保留 thinking 类型, 清空 signature
-              //     (DeepSeek 等 Anthropic 兼容 API 要求 thinking 块必须回传)
+              // Cross-model: signature is incompatible. Target differentiation:
+
+              //   openai-responses → downgrade to text (codec only returns valid reasoning item signature,
+
+              //     Thinking blocks without signature will be skipped and the text will be lost silently)
+
+              //   anthropopic/gemini → retain thinking type, clear signature
+
+              //     (Anthropic-compatible APIs such as DeepSeek require that the thinking block must be returned)
+
               signedThinkingDowngraded++
               if (targetProvider === 'openai-responses') {
                 if (block.text) transformedContent.push({ type: 'text', text: block.text })
@@ -301,7 +314,8 @@ function normalizeIdsAndThinking(messages: LLMMessage[], targetProvider: Provide
               }
             }
             else if (!block.sourceModel && block.signature) {
-              // 无 sourceModel 但有 signature — 来源不明, 同样按目标分化处理
+              // No sourceModel but signature - the source is unknown, and it is also processed according to the target.
+
               signedThinkingDowngraded++
               if (targetProvider === 'openai-responses') {
                 if (block.text) transformedContent.push({ type: 'text', text: block.text })
@@ -311,7 +325,8 @@ function normalizeIdsAndThinking(messages: LLMMessage[], targetProvider: Provide
               }
             }
             else {
-              // 同 provider + 同 model 保留 thinking 块 (含 signature)
+              // Same as provider + same as model. Reserve thinking block (including signature)
+
               transformedContent.push(block)
             }
           }
@@ -617,7 +632,8 @@ function transformMessagesDetailed(
   return { messages: sanitizedCanonical, diagnostics }
 }
 
-// ── transformMessages: provider-aware 修复 + 编译 ──
+// ── transformMessages: provider-aware fix + compile ──
+
 
 export function transformMessages(
   messages: LLMMessage[],

@@ -31,7 +31,7 @@ function buildLegacyCompactionEntries(): HistoryEntry[] {
     makeEntry(5, {
       role: 'assistant',
       content: [
-        { type: 'text', text: '先查一下。' },
+        { type: 'text', text: 'Check it out first.' },
         { type: 'tool_use', id: 'call_A', name: 'Read', input: { path: 'a.ts' } },
       ],
     }),
@@ -56,7 +56,8 @@ it('diagnostic: summarize-path planCompaction can still split legacy anthropic a
   expect(plan.leading.map(entry => entry.message.role)).toEqual(['system', 'user'])
   expect(plan.summarizeEntries.at(-1)?.message.role).toBe('assistant')
   expect(hasToolUse(plan.summarizeEntries.at(-1)!.message)).toBe(true)
-  // tail 开头是用户的指令 (tool_result 的载体不算), 紧跟着才是那个和 tool_use 分了家的载体
+  // The beginning of tail is the user's command (the carrier of tool_result is not counted), followed by the carrier that is separated from tool_use
+
   expect(plan.keepTail[0]?.message.content).toBe('user-2')
   expect(plan.keepTail[1]?.message.role).toBe('user')
   expect(Array.isArray(plan.keepTail[1]?.message.content)).toBe(true)
@@ -105,7 +106,8 @@ it('planCompaction summarizes the older rounds of a long tool chain instead of k
   const plan = planCompaction(buildToolChainEntries(20, 100))
 
   expect(plan.summarizeEntries).toHaveLength(35)
-  // 用户的指令 + 最近 3 轮
+  // User's instructions + last 3 rounds
+
   expect(plan.keepTail.map(entry => entry.message.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant', 'tool'])
 })
 
@@ -114,10 +116,12 @@ it('planCompaction keeps the user\'s instruction verbatim in the tail when it wo
   const instruction = plan.keepTail[0]!
 
   expect(instruction.message).toEqual({ role: 'user', content: 'refactor the billing module' })
-  // 摘要一侧也还有它: 摘要要对着任务来写
+  // There is also this on the side of the abstract: The abstract should be written facing the task.
+
   expect(plan.summarizeEntries).toContain(instruction)
 
-  // 它没有被摘要取代, 所以不记进 "已被摘要的消息"
+  // It has not been replaced by digest, so it is not counted in "Digested Messages"
+
   const artifacts = createCompactionArtifacts({ plan, summaryText: '- did things', previousSummaryArchiveIds: [] })
   const archive = fromBinary(ConversationSummaryArchiveSchema, artifacts.archiveBlobs[0]!.blobDataRaw!)
   const archived = archive.summarizedMessages.map(blobId => new TextDecoder().decode(blobId))
@@ -128,7 +132,8 @@ it('planCompaction keeps the user\'s instruction verbatim in the tail when it wo
 
 it('planCompaction does not mistake tool results or images carried by user messages for the instruction', () => {
   const chain = buildToolChainEntries(20, 100, 'the real request').map(entry => entry.message)
-  // 第 10 轮之后: 旧形态的 tool_result 载体, 以及 Read 读到图片时附带的图片消息
+  // After round 10: the old form of tool_result vector, and the image message attached when Read reads the image
+
   chain.splice(22, 0, { role: 'user', content: [{ type: 'tool_result', toolUseId: 'call_x', content: 'legacy result' }] }, { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: 'AAAA' }] })
 
   const plan = planCompaction(toEntries(chain))
@@ -144,7 +149,8 @@ it('planCompaction has nothing to summarize when the instruction it would keep v
     { role: 'tool', content: 'file body', toolCallId: 'call_0', toolName: 'Read' },
   ]))
 
-  // 指令原文留在 tail 里, 摘要什么也没取代
+  // The original text of the command remains in tail, and the summary is replaced by nothing.
+
   expect(plan.summarizeEntries).toEqual([])
   expect(plan.keepTail).toHaveLength(3)
 })
@@ -156,13 +162,15 @@ it('planCompaction does not keep an already answered question when nothing follo
     { role: 'assistant', content: 'assistant-1' },
   ]))
 
-  // 钉回去的话, 压缩后的历史会以一条旧问题结尾, 答案却只在摘要里
+  // If pinned back, the compressed history will end with an old question, but the answer is only in the summary.
+
   expect(plan.summarizeEntries.map(entry => entry.message.content)).toEqual(['user-1', 'assistant-1'])
   expect(plan.keepTail).toEqual([])
 })
 
 it('planCompaction trims an oversized tail to the token budget but always keeps the last round', () => {
-  // 每个结果约 40K token, 128K 窗口的 tail 预算只有 32K: 一轮都装不下, 最后一轮照样留着
+  // Each result is about 40K tokens, and the tail budget of the 128K window is only 32K: it cannot be loaded in one round, and the last round is kept.
+
   const plan = planCompaction(buildToolChainEntries(12, 160_000), 128_000)
 
   expect(plan.keepTail.map(entry => entry.message.role)).toEqual(['user', 'assistant', 'tool'])
@@ -170,14 +178,16 @@ it('planCompaction trims an oversized tail to the token budget but always keeps 
 })
 
 it('planCompaction counts the instruction it keeps verbatim against the tail budget', () => {
-  // 每轮约 8K token, 3.2 万的预算本来留得下 3 轮; 约 1 万 token 的指令占掉其中一轮的位置
+  // Each round is about 8K tokens, and the budget of 32,000 tokens can originally be reserved for 3 rounds; instructions of about 10,000 tokens occupy one of the round positions.
+
   const plan = planCompaction(buildToolChainEntries(20, 32_000, 'x'.repeat(40_000)), 128_000)
 
   expect(plan.keepTail.map(entry => entry.message.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool'])
 })
 
 it('planCompaction leaves an instruction that alone exceeds the tail budget to the summary', () => {
-  // 约 5 万 token 的指令, 128K 窗口的尾窗预算是 3.2 万: 原文留着的话它永远压不掉
+  // There are about 50,000 token instructions, and the tail window budget of the 128K window is 32,000: If the original text is retained, it will never be suppressed.
+
   const plan = planCompaction(buildToolChainEntries(20, 100, 'x'.repeat(200_000)), 128_000)
 
   expect(plan.keepTail.some(entry => entry.message.role === 'user')).toBe(false)
@@ -205,7 +215,8 @@ it('planCompaction has nothing to summarize when the summary would replace nothi
     { role: 'tool', content: 'file body', toolCallId: 'call_0', toolName: 'Read' },
   ]))
 
-  // 指令原文留在 tail 里, 被取代的只有旧摘要: 压了就是摘要的摘要
+  // The original text of the command remains in tail, and only the old summary is replaced: the pressed one is the summary of the summary
+
   expect(plan.summarizeEntries).toEqual([])
   expect(plan.keepTail).toHaveLength(4)
 })

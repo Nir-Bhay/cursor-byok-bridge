@@ -1,19 +1,31 @@
 /**
- * 备份与恢复 — 按 tag 作用域独立
+ * Backup and recovery - scope independent by tag
+
  *
- * 每个 patch 步骤使用自己的 tag(例如 'inject' / 'always-local'),
- * 同一文件可同时存在多份不同 tag 的备份,互不干扰。
+ * Each patch step uses its own tag (e.g. 'inject' / 'always-local'),
+
+ * The same file can have multiple backups with different tags at the same time without interfering with each other.
+
  *
- * 命名: <filePath>.backup-byok-<tag>-<iso-ts>
+ * Naming: <filePath>.backup-byok-<tag>-<iso-ts>
+
  *
- * 倒序恢复示例(以 product.json 为例):
- *   install 顺序: inject → always-local
- *   各自备份:
- *     product.json.backup-byok-inject-<ts1>        (原始干净版)
- *     product.json.backup-byok-always-local-<ts2>  (仅经过 inject 的版本)
- *   uninstall 倒序:
- *     1. restore tag=always-local → product.json 回到"仅 inject"状态
- *     2. restore tag=inject       → product.json 回到完全原始状态
+ * Reverse order recovery example (take product.json as an example):
+
+ *   install order: inject → always-local
+
+ *   Separate backups:
+
+ *     product.json.backup-byok-inject-<ts1> (original clean version)
+
+ *     product.json.backup-byok-always-local-<ts2> (injected version only)
+
+ *   uninstall reverse order:
+
+ *     1. restore tag=always-local → product.json returns to "inject only" state
+
+ *     2. restore tag=inject → product.json back to completely original state
+
  */
 import { copyFileSync, existsSync, readdirSync, renameSync, unlinkSync } from 'fs';
 import { basename, dirname, join } from 'path';
@@ -21,7 +33,8 @@ import { basename, dirname, join } from 'path';
 const PREFIX = 'backup-byok';
 
 function backupNamePattern(base, tag) {
-  // 匹配 <base>.backup-byok-<tag>-<ts>
+  // Matches <base>.backup-byok-<tag>-<ts>
+
   return `${base}.${PREFIX}-${tag}-`;
 }
 
@@ -57,7 +70,8 @@ export function restoreBackup(filePath, tag, log) {
     return false;
   }
 
-  // 同 tag 下多份时取最早的一份(最接近原始),其他冗余份删除
+  // When there are multiple copies of the same tag, the earliest one (closest to the original) is taken, and other redundant copies are deleted.
+
   const primary = backups[0];
   renameSync(join(dir, primary), filePath);
   for (let i = 1; i < backups.length; i++) {
@@ -77,6 +91,7 @@ export function hasBackup(filePath, tag) {
   if (tag) {
     return listBackups(dir, base, tag).length > 0;
   }
-  // 不指定 tag 时,检测是否存在任何 byok 备份
+  // When tag is not specified, detect whether there are any byok backups
+
   return readdirSync(dir).some(f => f.startsWith(`${base}.${PREFIX}-`));
 }

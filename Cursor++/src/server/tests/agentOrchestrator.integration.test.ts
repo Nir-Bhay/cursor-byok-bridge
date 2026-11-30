@@ -69,7 +69,7 @@ function buildLegacyAnthropicHistoryBlobs() {
   const assistant = encodeBlob({
     role: 'assistant',
     content: [
-      { type: 'text', text: '我先查一下。' },
+      { type: 'text', text: 'Let me check first.' },
       { type: 'tool_use', id: 'call_A', name: 'Read', input: { path: 'a.ts' } },
       { type: 'tool_use', id: 'call_B', name: 'Grep', input: { path: '.', pattern: 'x' } },
     ],
@@ -79,7 +79,7 @@ function buildLegacyAnthropicHistoryBlobs() {
     content: [
       { type: 'tool_result', toolUseId: 'call_A', toolName: 'Read', content: 'read result' },
       { type: 'tool_result', toolUseId: 'call_B', toolName: 'Grep', content: 'grep result' },
-      { type: 'text', text: '继续分析这些结果' },
+      { type: 'text', text: 'Continue analyzing these results' },
     ],
   })
   return { system, preamble, assistant, legacyUserToolResults }
@@ -114,7 +114,7 @@ describe('agent orchestrator / history rebuild integration', () => {
           conversationId: 'conv-switch',
           action: {
             userMessageAction: {
-              userMessage: { text: '切换模型后继续', mode: 'AGENT_MODE_AGENT' },
+              userMessage: { text: 'Continue after switching models', mode: 'AGENT_MODE_AGENT' },
               requestContext: {},
             },
           },
@@ -147,7 +147,7 @@ describe('agent orchestrator / history rebuild integration', () => {
         prependUserMessages: [],
         systemMessage: { role: 'system', content: 'Anthropic system prompt uses Read and must not mention ApplyPatch' },
         preambleUserMessage: { role: 'user', content: '<user_info>new provider preamble with Read</user_info>' },
-        currentUserMessage: { role: 'user', content: '继续' },
+        currentUserMessage: { role: 'user', content: 'continue' },
         systemContent: 'Anthropic system prompt uses Read and must not mention ApplyPatch',
         preambleUserContent: '<user_info>new provider preamble with Read</user_info>',
         sendSystemScaffoldBlob: noopFrames(),
@@ -166,7 +166,7 @@ describe('agent orchestrator / history rebuild integration', () => {
       expect(result?.messages[0]).toEqual({ role: 'system', content: 'Anthropic system prompt uses Read and must not mention ApplyPatch' })
       expect(result?.messages[1]).toEqual({ role: 'user', content: '<user_info>new provider preamble with Read</user_info>' })
       expect(result?.messages[2]).toEqual({ role: 'user', content: 'history user' })
-      expect(result?.messages[3]).toEqual({ role: 'user', content: '继续' })
+      expect(result?.messages[3]).toEqual({ role: 'user', content: 'continue' })
     })
   })
 
@@ -184,7 +184,7 @@ describe('agent orchestrator / history rebuild integration', () => {
         prependUserMessages: [],
         systemMessage: { role: 'system', content: 'sys prompt' },
         preambleUserMessage: { role: 'user', content: '<user_info>env</user_info>' },
-        currentUserMessage: { role: 'user', content: '继续' },
+        currentUserMessage: { role: 'user', content: 'continue' },
         systemContent: 'sys prompt',
         preambleUserContent: '<user_info>env</user_info>',
         sendSystemScaffoldBlob: noopFrames(),
@@ -208,15 +208,15 @@ describe('agent orchestrator / history rebuild integration', () => {
         {
           role: 'assistant',
           content: [
-            { type: 'text', text: '我先查一下。' },
+            { type: 'text', text: 'Let me check first.' },
             { type: 'tool_use', id: 'call_A', name: 'Read', input: { path: 'a.ts' } },
             { type: 'tool_use', id: 'call_B', name: 'Grep', input: { path: '.', pattern: 'x' } },
           ],
         },
         { role: 'tool', toolCallId: 'call_A', toolName: 'Read', content: 'read result' },
         { role: 'tool', toolCallId: 'call_B', toolName: 'Grep', content: 'grep result' },
-        { role: 'user', content: [{ type: 'text', text: '继续分析这些结果' }] },
-        { role: 'user', content: '继续' },
+        { role: 'user', content: [{ type: 'text', text: 'Continue analyzing these results' }] },
+        { role: 'user', content: 'continue' },
       ])
 
       const anthropicCompiled = transformMessages(result!.messages, 'anthropic')

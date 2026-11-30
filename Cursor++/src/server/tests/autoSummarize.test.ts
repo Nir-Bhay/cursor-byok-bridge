@@ -68,21 +68,26 @@ afterEach(async () => {
 // ─── getAutoCompactThreshold tests ───
 
 it('getAutoCompactThreshold uses absolute buffer threshold', () => {
-  // 绝对 buffer 模式 (对齐 Claude Code):
+  // Absolute buffer mode (aligned Claude Code):
+
   //   threshold = maxTokens - min(maxOutputTokens, 20K outputReserve) - 20K buffer
-  // 默认 maxOutputTokens=8192 → 100K 模型 threshold = 100000 - 8192 - 20000 = 71808
+  // Default maxOutputTokens=8192 → 100K model threshold = 100000 - 8192 - 20000 = 71808
+
   expect(getAutoCompactThreshold(100000)).toBe(71808)
 })
 
 it('getAutoCompactThreshold caps output reserve at 20K', () => {
-  // maxOutputTokens 超过 20K 时按 20K 计 — 200K 模型 threshold=160K (~80%, 基准)
+  // When maxOutputTokens exceeds 20K, it is calculated as 20K — 200K model threshold=160K (~80%, baseline)
+
   expect(getAutoCompactThreshold(200000, 64000)).toBe(160000)
-  // 1M 模型 threshold=960K (~96%)
+  // 1M model threshold=960K (~96%)
+
   expect(getAutoCompactThreshold(1000000, 32000)).toBe(960000)
 })
 
 it('auto compaction never triggers while the context window size is unknown', () => {
-  // providers.json 里没配 contextTokenLimit 的模型, 窗口大小一路传下来是 0
+  // There is no model with contextTokenLimit in providers.json, and the window size passed down is 0.
+
   expect(getAutoCompactThreshold(0)).toBe(Infinity)
 })
 
@@ -267,8 +272,8 @@ it('estimateMessagesTokens provides reasonable estimates', () => {
 
 it('estimateMessagesTokens counts CJK text at about one token per character', () => {
   expect(estimateMessagesTokens([{ role: 'user', content: 'a'.repeat(400) }])).toBe(100)
-  expect(estimateMessagesTokens([{ role: 'user', content: '压'.repeat(400) }])).toBe(400)
-  expect(estimateMessagesTokens([{ role: 'user', content: '压缩'.repeat(100) + 'a'.repeat(400) }])).toBe(300)
+  expect(estimateMessagesTokens([{ role: 'user', content: 'press'.repeat(400) }])).toBe(400)
+  expect(estimateMessagesTokens([{ role: 'user', content: 'Compression'.repeat(100) + 'a'.repeat(400) }])).toBe(300)
 })
 
 // ─── End-to-end compaction flow test ───

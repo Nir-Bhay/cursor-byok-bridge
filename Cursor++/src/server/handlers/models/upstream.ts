@@ -1,12 +1,18 @@
 /**
- * 透传到官方 Cursor 后端拉取真实订阅模型列表。
+ * Transparently transmit to the official Cursor backend to pull the real subscription model list.
+
  *
- * - 端点: https://api2.cursor.sh/aiserver.v1.AiService/AvailableModels
- * - 鉴权: 直接复用客户端原始 Authorization + x-cursor-* 头, server 不持有 token
- * - 缓存: 全局 5 分钟 TTL, 跨多次调用共享 (无需按 token 维度细分)
+ * - Endpoint: https://api2.cursor.sh/aiserver.v1.AiService/AvailableModels
+
+ * - Authentication: directly reuse the client's original Authorization + x-cursor-* header, the server does not hold the token
+
+ * - Cache: Global 5-minute TTL, shared across multiple calls (no need to break down by token dimension)
+
  *
- * 解析方式: ConnectRPC 默认走 application/json (Connect Protocol),
- * 我们用 fetch + Connect-style POST + fromJson 解码,避免引入 Connect client。
+ * Parsing method: ConnectRPC defaults to application/json (Connect Protocol),
+
+ * We use fetch + Connect-style POST + fromJson decoding to avoid introducing Connect client.
+
  */
 import type { AvailableModelsRequest, AvailableModelsResponse } from '../../gen/aiserver_v1_pb'
 import { fromJson, toJson } from '@bufbuild/protobuf'
@@ -24,7 +30,8 @@ interface CacheEntry {
 
 let cache: CacheEntry | null = null
 
-/** 从客户端请求头中过滤需要透传给官方的项 */
+/** Filter items from client request headers that need to be transparently transmitted to the official */
+
 function buildForwardHeaders(clientHeaders: Headers): Record<string, string> {
   const out: Record<string, string> = {
     'content-type': 'application/json',
@@ -40,7 +47,8 @@ function buildForwardHeaders(clientHeaders: Headers): Record<string, string> {
     if (v)
       out[key] = v
   }
-  // 透传所有 x-cursor-* 头
+  // Transparent all x-cursor-* headers
+
   clientHeaders.forEach((value, key) => {
     if (key.toLowerCase().startsWith('x-cursor-'))
       out[key] = value
@@ -52,7 +60,8 @@ export async function fetchUpstreamAvailableModels(
   clientHeaders: Headers,
   request: AvailableModelsRequest,
 ): Promise<AvailableModelsResponse | null> {
-  // 缓存键不区分 token,但区分请求形态(additionalModelNames 等会影响响应)
+  // The cache key does not differentiate between tokens, but does differentiate between request forms (additionalModelNames, etc. will affect the response)
+
   const cacheKey = JSON.stringify({
     isNightly: request.isNightly,
     includeLongContextModels: request.includeLongContextModels,
@@ -81,8 +90,10 @@ export async function fetchUpstreamAvailableModels(
     }
 
     const json = await res.json()
-    // ignoreUnknownFields: 上游 proto 可能比我们这边更新 (如 displayConfiguration 等)
-    // 严格解码会抛错导致整个 BYOK 列表无法返回,宽松解码保证前向兼容
+    // ignoreUnknownFields: The upstream proto may be newer than ours (such as displayConfiguration, etc.)
+
+    // Strict decoding will throw an error and the entire BYOK list cannot be returned, while loose decoding ensures forward compatibility.
+
     const response = fromJson(
       AvailableModelsResponseSchema,
       json as Parameters<typeof fromJson>[1],
@@ -98,7 +109,8 @@ export async function fetchUpstreamAvailableModels(
   }
 }
 
-/** 测试 / 调试用: 清空缓存 */
+/** For testing/debugging: clear cache */
+
 export function resetUpstreamCacheForTests(): void {
   cache = null
 }

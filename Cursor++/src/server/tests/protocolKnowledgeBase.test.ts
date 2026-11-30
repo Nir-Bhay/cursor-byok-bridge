@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock knowledgeBaseStore 里 listKnowledgeItems 让 parseRunRequest 看到可控的 items。
-// 必须在 import parseRunRequest 之前就 mock,否则模块级引用拿到的是真实实现。
+// ListKnowledgeItems in Mock knowledgeBaseStore allows parseRunRequest to see controllable items.
+
+// It must be mocked before import parseRunRequest, otherwise the module-level reference will get the real implementation.
+
 let currentItems: Array<{ id: string, knowledge: string, title: string, createdAt: string, isGenerated: boolean }> = []
 vi.mock('../config/knowledgeBaseStore', () => ({
   listKnowledgeItems: () => currentItems.slice(),

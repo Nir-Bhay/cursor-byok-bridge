@@ -4,8 +4,10 @@ export default defineConfig({
   test: {
     include: ['src/server/tests/**/*.test.ts'],
     exclude: ['src/test/**', 'dist/**', 'node_modules/**'],
-    // 全局 setup: 注入合成 providers,让所有测试里出现的 modelId
-    // 都能命中 providersStore 反向索引 (不再走静默 anthropic fallback)。
+    // Global setup: Inject synthetic providers so that the modelId appears in all tests
+
+    // Can hit providersStore reverse index (no more silent anthropic fallback).
+
     setupFiles: ['src/server/tests/setup.ts'],
   },
 })

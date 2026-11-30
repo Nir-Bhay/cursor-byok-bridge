@@ -1,20 +1,31 @@
 /**
- * aiserver.v1.ChatService — 统一对话服务
+ * aiserver.v1.ChatService — unified conversation service
+
  *
- * 14 方法，Cursor 新版统一对话入口:
- *   - StreamUnifiedChatWithTools (bidi) — 主力对话流，支持工具调用
- *   - StreamUnifiedChatWithToolsSSE/Poll — SSE/轮询降级变体
- *   - StreamUnifiedChatWithToolsIdempotent — 幂等版本
- *   - StreamUnifiedChat — 旧版流式对话
- *   - GetConversationSummary, StreamSpeculativeSummaries — 对话摘要
- *   - StreamFullFileCmdK — 全文件 CmdK
- *   - GetPromptDryRun, ConvertOALToNAL — 调试/转换
+ * 14 methods, Cursor’s new version of unified dialogue entrance:
+
+ *   - StreamUnifiedChatWithTools (bidi) — main conversation stream, supports tool calling
+
+ *   - StreamUnifiedChatWithToolsSSE/Poll — SSE/polling downgrade variant
+
+ *   - StreamUnifiedChatWithToolsIdempotent — idempotent version
+
+ *   - StreamUnifiedChat — legacy streaming chat
+
+ *   - GetConversationSummary, StreamSpeculativeSummaries — Conversation summaries
+
+ *   - StreamFullFileCmdK — full file CmdK
+
+ *   - GetPromptDryRun, ConvertOALToNAL — Debug/Convert
+
  *
  * Transport: backendUrl (api2.cursor.sh)
- *   部分方法有 transport 覆盖:
+ *   Some methods are covered by transport:
+
  *     - StreamUnifiedChatWithTools, Idempotent, Warm → agenticComposerTransport (bidi)
  *
- * TODO: 实现 LLM 翻译层，将 Cursor 对话协议转换为 Anthropic/OpenAI/Gemini API 调用
+ * TODO: Implement LLM translation layer to convert Cursor conversation protocol into Anthropic/OpenAI/Gemini API calls
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';

@@ -1,10 +1,15 @@
 /**
- * aiserver.v1.BidiService — Bidi 辅助服务
+ * aiserver.v1.BidiService — Bidi auxiliary service
+
  *
- * 1 方法:
- *   - BidiAppend (unary) — 向 bidi 流追加消息
- *     SSE 降级模式下，客户端通过此方法发送 AgentClientMessage，
- *     data 字段包含 base64 编码的序列化 protobuf，requestId 关联到 RunSSE 流。
+ * 1 method:
+
+ *   - BidiAppend (unary) — Append messages to the bidi stream
+
+ *     In SSE downgrade mode, the client sends AgentClientMessage through this method.
+
+ *     The data field contains the base64 encoded serialized protobuf and requestId associated with the RunSSE stream.
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

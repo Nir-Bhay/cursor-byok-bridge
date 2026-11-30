@@ -1,16 +1,26 @@
 /**
- * Workbench Delete Fix — AST-based (两处注入)
+ * Workbench Delete Fix — AST-based (two injections)
+
  *
- * 注入 1: deleteComposer canonical storage 移除
- *   在 archiveDeletedDraftHeaderInCanonicalStorage 调用与
- *   unlistComposer 之间注入, 对非 draft 会话直接从 canonical
- *   storage 移除 header, 防止 saveComposers() UNION 合并复活。
+ * Injection 1: deleteComposer canonical storage remove
+
+ *   In archiveDeletedDraftHeaderInCanonicalStorage call with
+
+ *   injected between unlistComposer, for non-draft sessions directly from canonical
+
+ *   storage removes the header to prevent saveComposers() UNION merge resurrection.
+
  *
- * 注入 2: _q_ 初始化自愈过滤
- *   在 v.allComposers = kDt(h, v.allComposers) 之后,
- *   过滤 selectedComposerIds 中不存在于 allComposers 的幽灵 ID。
- *   即使 selectedComposerIds (workspace scope) 残留了已删除的 ID,
- *   启动时也会被自动清理, 防止幽灵 tab 显示。
+ * Injection 2: _q_ initializes self-healing filtering
+
+ *   After v.allComposers = kDt(h, v.allComposers),
+
+ *   Filter selectedComposerIds for ghost IDs that are not present in allComposers.
+
+ *   Even if selectedComposerIds (workspace scope) remains with deleted IDs,
+
+ *   It will also be automatically cleaned up at startup to prevent ghost tabs from displaying.
+
  */
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import * as acorn from 'acorn';
@@ -34,7 +44,8 @@ export function patchDeleteFix(paths, log) {
     return;
   }
 
-  // ── Step 1: 定位 archiveDeletedDraftHeaderInCanonicalStorage 函数体 ──
+  // ── Step 1: Locate archiveDeletedDraftHeaderInCanonicalStorage function body ──
+
   const fnStart = wbCode.indexOf(ARCHIVE_FN + '(e){');
   if (fnStart === -1) throw new Error(`Cannot find ${ARCHIVE_FN} in workbench`);
 
@@ -48,7 +59,8 @@ export function patchDeleteFix(paths, log) {
   const fnBody = wbCode.slice(bodyStart, bodyEnd);
   log?.(`  Found ${ARCHIVE_FN} (${fnBody.length} chars)`);
 
-  // ── Step 2: AST 解析提取压缩后的变量名 ──
+  // ── Step 2: AST parses and extracts compressed variable names ──
+
   const ast = acorn.parse(`(function(e)${fnBody})`, { ecmaVersion: 'latest', sourceType: 'script' });
 
   let fnParseHeaders = null, varHeadersKey = null, fnSerialize = null;
@@ -86,11 +98,13 @@ export function patchDeleteFix(paths, log) {
   }
   log?.(`  AST symbols: parseHeaders=${fnParseHeaders}, headersKey=${varHeadersKey}, serialize=${fnSerialize}`);
 
-  // ── Step 3: 定位注入锚点 ──
+  // ── Step 3: Locate the injection anchor point ──
+
   const deleteAnchor = `${ARCHIVE_FN}(a),this.unlistComposer_DO_NOT_CALL_UNLESS_YOU_KNOW_WHAT_YOURE_DOING(e)`;
   if (!wbCode.includes(deleteAnchor)) throw new Error('Delete anchor pattern not found in workbench');
 
-  // ── Step 4: 构建注入表达式 (必须是 expression，不能是 statement) ──
+  // ── Step 4: Construct the injection expression (must be expression, not statement) ──
+
   const injectedCode = [
     PATCH_MARKER,
     `(a&&a.isDraft!==!0&&!this._environmentService.isGlass&&`,
@@ -100,7 +114,8 @@ export function patchDeleteFix(paths, log) {
       `(${fnParseHeaders}(this._storageService.get(${varHeadersKey},-1)))))`,
   ].join('');
 
-  // AST 验证注入代码是合法表达式
+  // AST verifies that the injected code is a legal expression
+
   try {
     acorn.parse(`(${injectedCode})`, { ecmaVersion: 'latest', sourceType: 'script' });
   } catch (e) {
@@ -108,7 +123,8 @@ export function patchDeleteFix(paths, log) {
   }
   log?.(`  Injection validated (${injectedCode.length} chars)`);
 
-  // ── Step 5: 注入 1 — deleteComposer canonical 移除 ──
+  // ── Step 5: Inject 1 — deleteComposer canonical remove ──
+
   if (!wbCode.includes(PATCH_MARKER)) {
     createBackup(paths.workbenchJs, 'delete-fix', log);
     wbCode = wbCode.replace(
@@ -118,22 +134,32 @@ export function patchDeleteFix(paths, log) {
     log?.('  Injected: deleteComposer canonical removal');
   }
 
-  // ── Step 6: 注入 2 — _q_ 初始化自愈, 过滤 selectedComposerIds 中的幽灵 ──
+  // ── Step 6: Inject 2 — _q_ initializes self-healing, filters ghosts in selectedComposerIds ──
+
   //
-  // 锚点: v.allComposers=kDt(h,v.allComposers),v.selectedComposerIds.length===0
-  // kDt 是 AST Step 2 无法直接获取的 (在不同函数中), 但我们可以通过
-  // 字符串模式定位: 紧跟在 ".allComposers=" 赋值之后的 ",v.selectedComposerIds"
+  // Anchor point: v.allComposers=kDt(h,v.allComposers),v.selectedComposerIds.length===0
+
+  // kDt cannot be obtained directly by AST Step 2 (in a different function), but we can pass
+
+  // String pattern positioning: ",v.selectedComposerIds" immediately following the ".allComposers=" assignment
+
   //
-  // 注入: 在 kDt 赋值和 selectedComposerIds 检查之间插入过滤表达式
+  // Injection: Insert filter expression between kDt assignment and selectedComposerIds check
+
   if (!wbCode.includes(HEAL_MARKER)) {
     const healAnchor = findHealAnchor(wbCode);
     if (healAnchor) {
       const vn = healAnchor.varName;
-      // _q_(n, e, t, ...) — n 是 storageService
-      // 自愈逻辑:
-      //   1. 过滤 selectedComposerIds / lastFocusedComposerIds 中不在 allComposers 的幽灵 ID
-      //   2. 如果过滤掉了幽灵, 删除 embeddedAuxBarEditor.state (VS Code 会从 selectedComposerIds 重建)
-      //      — 覆盖 Layer 4 (VS Code 编辑器布局序列化中的幽灵引用)
+      // _q_(n, e, t, ...) — n is storageService
+
+      // Self-healing logic:
+
+      //   1. Filter selectedComposerIds / lastFocusedComposerIds for ghost IDs that are not in allComposers
+
+      //   2. If ghosts are filtered out, delete embeddedAuxBarEditor.state (VS Code will rebuild from selectedComposerIds)
+
+      //      — Override Layer 4 (ghost references in VS Code editor layout serialization)
+
       const healExpr = [
         `${HEAL_MARKER}(()=>{`,
           `const _ids=new Set(${vn}.allComposers.map(_c=>_c.composerId));`,
@@ -152,7 +178,8 @@ export function patchDeleteFix(paths, log) {
         throw new Error(`Ghost-heal code is not valid: ${e.message}`);
       }
 
-      // 在逗号后插入 healExpr + 逗号
+      // Insert healExpr + comma after comma
+
       wbCode = wbCode.slice(0, healAnchor.insertPos) + healExpr + ',' + wbCode.slice(healAnchor.insertPos);
       log?.(`  Injected: _q_ ghost-heal filter (var=${vn}, ${healExpr.length} chars)`);
     } else {
@@ -167,21 +194,27 @@ export function patchDeleteFix(paths, log) {
 }
 
 /**
- * AST 精确定位 _q_ 初始化函数中的注入点。
+ * The AST pinpoints the injection point in the _q_ initialization function.
+
  *
- * 扫描整个 AST 查找 SequenceExpression 中的相邻模式:
+ * Scan the entire AST looking for adjacent patterns in a SequenceExpression:
+
  *   [0] AssignmentExpression: ?.allComposers = <merge>(?, ?.allComposers)
  *   [1] LogicalExpression: ?.selectedComposerIds.length === 0 && ...
  *
- * 返回 [0] 的结束位置和 [1] 的开始位置，用于在逗号处插入代码。
+ * Returns the ending position of [0] and the starting position of [1] for inserting code at commas.
+
  */
 /**
- * AST 精确定位 _q_ 初始化函数中的自愈注入点。
+ * The AST pinpoints the self-healing injection point in the _q_ initialization function.
+
  *
- * 在 workbench 中搜索:
+ * Search in workbench:
+
  *   VAR.allComposers = MERGE(h, VAR.allComposers), VAR.selectedComposerIds.length === 0
  *
- * 解析逗号前的赋值表达式验证 AST 结构, 提取压缩后的变量名。
+ * Parse the assignment expression before the comma to verify the AST structure and extract the compressed variable name.
+
  */
 function findHealAnchor(source) {
   const needle = '.selectedComposerIds.length===0';
@@ -192,7 +225,8 @@ function findHealAnchor(source) {
     if (idx === -1) return null;
     searchFrom = idx + 1;
 
-    // needle 前面应该是 "VAR" — 提取变量名
+    // The needle should be preceded by "VAR" — extract the variable name
+
     let varEnd = idx;
     let varStart = varEnd - 1;
     while (varStart >= 0 && /[a-zA-Z0-9_$]/.test(source[varStart])) varStart--;
@@ -200,20 +234,24 @@ function findHealAnchor(source) {
     const varAfterComma = source.slice(varStart, varEnd);
     if (!varAfterComma) continue;
 
-    // varAfterComma 前面应该是逗号
+    // varAfterComma should be preceded by a comma
+
     const commaPos = varStart - 1;
     if (commaPos < 0 || source[commaPos] !== ',') continue;
 
-    // 逗号前面应该包含 ".allComposers)" — 确认是 kDt 赋值的结尾
+    // The comma should be preceded by ".allComposers)" — confirms the end of the kDt assignment
+
     const lookback = source.slice(Math.max(0, commaPos - 200), commaPos + 1);
     if (!lookback.includes('.allComposers)')) continue;
 
-    // 向前找 "VAR.allComposers=" 确认赋值目标
+    // Look forward to "VAR.allComposers=" to confirm the assignment target
+
     const assignNeedle = varAfterComma + '.allComposers=';
     const assignIdx = source.lastIndexOf(assignNeedle, commaPos);
     if (assignIdx === -1 || commaPos - assignIdx > 200) continue;
 
-    // AST 验证: 提取赋值表达式片段
+    // AST verification: extract assignment expression fragments
+
     const snippet = source.slice(assignIdx, commaPos);
     let validated = false;
     try {

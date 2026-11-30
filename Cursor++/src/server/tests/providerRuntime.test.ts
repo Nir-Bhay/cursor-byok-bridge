@@ -18,9 +18,12 @@ import { routeModel } from '../handlers/llm/router'
 import { anthropicStateStrategy, geminiStateStrategy } from '../handlers/llm/stateStrategy'
 import { inferModelContextMetadata, resolveModel } from '../handlers/models/mapper'
 
-// 合成 providers 由 src/server/tests/setup.ts 通过 vitest setupFiles 全局注入。
-// 测试里用到的 claude-sonnet-4 / qwen3.5-plus / glm-5 / gpt-5.4-medium /
-// gemini-3.1-pro-preview 都在 setup.ts 的 TEST_PROVIDERS 里登记。
+// Synthetic providers are injected globally from src/server/tests/setup.ts via vitest setupFiles.
+
+// claude-sonnet-4 / qwen3.5-plus / glm-5 / gpt-5.4-medium / used in the test
+
+// gemini-3.1-pro-preview are all registered in TEST_PROVIDERS of setup.ts.
+
 
 function createTestRoundContext(strategy: typeof anthropicStateStrategy | typeof geminiStateStrategy) {
   const pendingToolResults: LLMToolResultBlock[] = []
@@ -63,7 +66,8 @@ it('resolvePromptProfile exposes provider-specific prompt and tool metadata', ()
   const geminiProfile = resolvePromptProfile('gemini-3.1-pro-preview')
   const fallbackProfile = resolvePromptProfile('composer-2-fast')
 
-  // Cursor++ 把 OpenAI 拆成 openai-chat / openai-responses 两种 ProviderType
+  // Cursor++ splits OpenAI into two ProviderTypes: openai-chat / openai-responses
+
   expect(openaiProfile.provider).toBe('openai-chat')
   expect(openaiProfile.systemPromptStyle).toBe('openai-main')
   // OPENAI_VOCAB: Shell ReadFile ApplyPatch Write SwitchMode CallMcpTool ListMcpResources FetchMcpResource ReadLints
@@ -72,7 +76,8 @@ it('resolvePromptProfile exposes provider-specific prompt and tool metadata', ()
 
   expect(geminiProfile.provider).toBe('gemini')
   expect(geminiProfile.systemPromptStyle).toBe('gemini-main')
-  // GEMINI_VOCAB 用 PascalCase (TodoWrite, 不是 todo_write)
+  // GEMINI_VOCAB uses PascalCase (TodoWrite, not todo_write)
+
   expect(geminiProfile.promptVocabulary.join(' ')).toMatch(/TodoWrite/)
   expect(geminiProfile.toolCatalog.observedTranscriptTools.join(' ')).toMatch(/TodoWrite/)
 
@@ -130,7 +135,8 @@ it('checkpoint carries non-zero tokenDetails used by Cursor compaction heuristic
     throw new Error('unexpected case')
   const tokenDetails = frame.message.value.tokenDetails
   expect(tokenDetails?.usedTokens).toBe(1536)
-  // maxTokens 经 normalizeContextWindowMaxTokens 规整为整齐显示值(取整到千): 131072 → 131000
+  // maxTokens is normalized by normalizeContextWindowMaxTokens into neatly displayed values (rounded to the nearest thousand): 131072 → 131000
+
   expect(tokenDetails?.maxTokens).toBe(131000)
   expect(frame.message.value.turns.map((id: Uint8Array) => Buffer.from(id).toString('utf-8'))).toEqual(['turn-1'])
 })
@@ -213,7 +219,8 @@ it('provider runtime prepares normalized messages and semantic turns together', 
 it('provider runtime centralizes tool listing and round transitions', () => {
   const runtime = resolveProviderRuntime('claude-sonnet-4')
   const tools = runtime.listRuntimeTools([{ name: 'user-brave-search-brave_web_search', description: 'search', inputSchema: { type: 'object' } }])
-  // anthropic provider 的 Read 工具 name 是 'Read' (PascalCase, 由 toolkit/definitions/Read.ts 定义)
+  // Anthropic provider's Read tool name is 'Read' (PascalCase, defined by toolkit/definitions/Read.ts)
+
   expect(tools.some(tool => tool.name === 'Read')).toBe(true)
   expect(tools.some(tool => tool.name === 'user-brave-search-brave_web_search')).toBe(true)
 
@@ -256,7 +263,7 @@ it('provider runtime reorders anthropic tool results to match assistant tool_use
   ]
 
   runtime.transitionRound(messages, [
-    { type: 'text', text: '我先查两个地方。' },
+    { type: 'text', text: 'I\'ll check two places first.' },
     { type: 'tool_use', id: 'call-a', name: 'Read', input: { path: 'a.ts' } },
     { type: 'tool_use', id: 'call-b', name: 'Grep', input: { pattern: 'x', path: '.' } },
   ], pending)
@@ -265,7 +272,7 @@ it('provider runtime reorders anthropic tool results to match assistant tool_use
     {
       role: 'assistant',
       content: [
-        { type: 'text', text: '我先查两个地方。' },
+        { type: 'text', text: 'I\'ll check two places first.' },
         { type: 'tool_use', id: 'call-a', name: 'Read', input: { path: 'a.ts' } },
         { type: 'tool_use', id: 'call-b', name: 'Grep', input: { pattern: 'x', path: '.' } },
       ],
@@ -360,13 +367,16 @@ it('blob store persists blobs to sqlite and reloads after memory cache reset', a
     const blobId = 'blob-sqlite-roundtrip'
     const blobData = Buffer.from(JSON.stringify({ role: 'user', content: 'hello sqlite' })).toString('base64')
 
-    // cacheBlob 内部对 persistBlob 采用 fire-and-forget; 测试需要确定写入已落盘,
-    // 因此再显式 await 一次 persistBlob (幂等 INSERT OR REPLACE)。
+    // cacheBlob internally uses fire-and-forget for persistBlob; the test needs to confirm that the write has been written to disk.
+
+    // So explicitly await persistBlob again (idempotent INSERT OR REPLACE).
+
     cacheBlob(blobId, blobData)
     await persistBlob(blobId, blobData)
     expect(getCachedBlob(blobId)).toBe(blobData)
 
-    // 新版 getCachedBlob 是纯内存读取 —— DB 恢复需走 warmupBlobsAsync 显式预热。
+    // The new version of getCachedBlob is a pure memory read - DB recovery requires explicit warmup with warmupBlobsAsync.
+
     resetBlobCacheForTests()
     expect(getCachedBlob(blobId)).toBeUndefined()
     await warmupBlobsAsync([blobId])

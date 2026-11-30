@@ -1,16 +1,27 @@
 /**
- * ccursor install — 完整安装流程
+ * ccursor install — complete installation process
+
  *
- * 顺序：
- *   0. 定位 Cursor 安装目录 + 预检
- *   1. 释放默认配置到 ~/.ccursor/
- *   2. 安装扩展到 extensions/cursor2plus/
- *   3. 注入 renderer hook (workbench.js)
- *   4. 注入 always-local 拦截 + 签名绕过 + 优先加载 (extensionHostProcess.js)
- *   5. 注入 cursor-agent-host 独立 HTTP/1.1 transport 拦截并禁用 WebSocket
- *   6. Cursor 3.9+ always-local singleton BYOK router + HTTP/1.1 proxy 修补
- *   7. KaTeX CSS link 修补 (workbench.html)
- *   8. 提示重启
+ * Order:
+
+ *   0. Locate the Cursor installation directory + preflight
+
+ *   1. Release the default configuration to ~/.ccursor/
+
+ *   2. Install extensions/cursor2plus/
+
+ *   3. Inject renderer hook (workbench.js)
+
+ *   4. Inject always-local interception + signature bypass + priority loading (extensionHostProcess.js)
+
+ *   5. Inject cursor-agent-host independent HTTP/1.1 transport to intercept and disable WebSocket
+
+ *   6. Cursor 3.9+ always-local singleton BYOK router + HTTP/1.1 proxy patch
+
+ *   7. KaTeX CSS link patch (workbench.html)
+
+ *   8. Prompt to restart
+
  */
 import { existsSync, readFileSync } from 'fs';
 import { findCursorPathsDetailed, formatDiagnostic } from './detect.js';
@@ -21,7 +32,8 @@ import { inspectAlwaysLocalPatch, patchAlwaysLocal } from './patch-always-local.
 import { getAgentHostBackupTargets, isAgentHostPatched, patchAgentHost } from './patch-agent-host.js';
 import { patchKatex } from './patch-katex.js';
 import { patchProxy39, needsProxy39Patch, isProxy39Patched } from './patch-proxy-39.js';
-// delete-fix 已移除 — 3.2.11 原生 tombstoneDeletedComposer 已覆盖
+// delete-fix removed — 3.2.11 native tombstoneDeletedComposer overridden
+
 import { releaseDefaults } from './release-defaults.js';
 
 const ok = msg => console.log(`\x1b[32m[OK]\x1b[0m ${msg}`);
@@ -33,7 +45,8 @@ export async function install() {
   info('Cursor++ BYOK Installer');
   console.log('');
 
-  // 0. 定位 + 预检
+  // 0. Positioning + Preflight
+
   const { paths, diagnostic } = findCursorPathsDetailed();
   if (!paths) {
     fail('Cursor installation not found');
@@ -51,7 +64,8 @@ export async function install() {
   const desktopPatched = desktopCode !== null && isInjectCurrent(desktopCode);
   const glassPatched = glassCode === null || isInjectCurrent(glassCode);
   const hookInjected = desktopPatched && glassPatched;
-  // 旧版 ccursor 注入的 hook (修订号过旧) 无法原地升级: 在改动任何文件之前提示走 update
+  // The hook injected by the old version of ccursor (the revision number is too old) cannot be upgraded in place: prompt to update before changing any files
+
   const hookOutdated = [desktopCode, glassCode].some(code => code !== null && isInjectPatched(code) && !isInjectCurrent(code));
   const alPatched = inspectAlwaysLocalPatch(paths).fullyPatched;
   const agentHostPatched = isAgentHostPatched(paths);
@@ -80,10 +94,12 @@ export async function install() {
 
   console.log('');
 
-  // 1. 释放默认配置到 ~/.ccursor/ (尊重已有用户文件)
+  // 1. Release the default configuration to ~/.ccursor/ (respect existing user files)
+
   releaseDefaults(info);
 
-  // 2. 安装扩展
+  // 2. Install extensions
+
   installExtension(paths, info);
 
   // 3. Inject renderer hook

@@ -1,5 +1,6 @@
 /**
- * web-tools.json 配置存储 — Search + Fetch Provider 管理
+ * web-tools.json configuration storage — Search + Fetch Provider management
+
  */
 import type { WebToolsConfig } from '../data/defaults'
 import { existsSync, unwatchFile, watchFile } from 'node:fs'

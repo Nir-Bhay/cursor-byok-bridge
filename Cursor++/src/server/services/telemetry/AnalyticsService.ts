@@ -1,18 +1,28 @@
 /**
- * aiserver.v1.AnalyticsService — 分析/遥测服务
+ * aiserver.v1.AnalyticsService — Analytics/telemetry service
+
  *
- * 7 方法:
- *   - Batch (unary) — 批量事件上报
- *   - BootstrapStatsig (unary) — 获取 Statsig feature flag 配置 (239KB JSON)
- *   - TrackEvents (unary) — 事件追踪
- *   - TrackMachineEvents (unary) — 机器级事件
- *   - SubmitClientLogBatch (unary) — 客户端日志批量提交
- *   - BatchNonAuth (unary) — 未认证批量上报
- *   - GetStatsigClientKey (unary) — 获取 Statsig 客户端密钥
+ * 7 methods:
+
+ *   - Batch (unary) — batch event reporting
+
+ *   - BootstrapStatsig (unary) — Get Statsig feature flag configuration (239KB JSON)
+
+ *   - TrackEvents (unary) — event tracking
+
+ *   - TrackMachineEvents (unary) — machine-level events
+
+ *   - SubmitClientLogBatch (unary) — client log batch submission
+
+ *   - BatchNonAuth (unary) — Unauthenticated batch reporting
+
+ *   - GetStatsigClientKey (unary) — Get Statsig client key
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  *
- * BYOK: Batch 返回空确认，BootstrapStatsig 返回空配置 (所有 feature flag 使用默认值)
+ * BYOK: Batch returns empty confirmation, BootstrapStatsig returns empty configuration (all feature flags use default values)
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { AnalyticsService } from '../../gen/aiserver_v1_pb';

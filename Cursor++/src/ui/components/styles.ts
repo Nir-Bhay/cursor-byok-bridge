@@ -1,4 +1,5 @@
-/** Webview CSS — VS Code 主题变量适配 */
+/** Webview CSS — VS Code theme variable adaptation */
+
 export const styles = /* css */ `
   * { box-sizing: border-box; }
   body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); padding: 0 12px 16px; margin: 0; }
@@ -16,8 +17,9 @@ export const styles = /* css */ `
   input:not([type=checkbox]):not([type=radio]), select, textarea { width: 100%; background: var(--vscode-input-background); color: var(--vscode-input-foreground); border: 1px solid var(--vscode-input-border); padding: 3px 6px; font-size: 11px; border-radius: 2px; outline: none; font-family: var(--vscode-editor-font-family); resize: vertical; }
   input:not([type=checkbox]):not([type=radio]):focus, select:focus, textarea:focus { border-color: var(--vscode-focusBorder); }
   input[type=radio], input[type=checkbox] { outline: none; }
-  /* 禁用态强调 — webview 默认 disabled 几乎无视觉差异。
-     删除线表达"值保留但不生效"(如 Max Output Tokens 的 Off 开关) */
+  /* Disabled state emphasis - webview's default disabled state has almost no visual difference.
+
+     strikethrough expression"The value is retained but does not take effect"(Such as the Off switch of Max Output Tokens) */
   input:not([type=checkbox]):not([type=radio]):disabled, select:disabled, textarea:disabled {
     opacity: 0.45;
     color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
@@ -26,13 +28,15 @@ export const styles = /* css */ `
     cursor: not-allowed;
   }
 
-  /* 移除 number input 的原生上下 spinner — 视觉冗余, 用户直接输入数字即可 */
+  /* Remove the native upper and lower spinner of number input - visual redundancy, users can just enter numbers directly */
+
   input[type=number] { -moz-appearance: textfield; }
   input[type=number]::-webkit-outer-spin-button,
   input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 
-  /* CustomSelect — 完全 div 实现的下拉选择器 (原生 <select> 的展开 list 由浏览器接管无法样式化)
-     trigger 的视觉与 <input> 完全一致, dropdown 自绘, 样式跟随 VS Code 主题 */
+  /* CustomSelect — A drop-down selector implemented entirely in divs (the expanded list of native <select> is taken over by the browser and cannot be styled)
+
+     trigger vision and <input> Completely consistent, dropdown self-drawn, style follows VS Code theme */
   .custom-select { position: relative; width: 100%; }
   .custom-select-trigger {
     display: flex;
@@ -137,12 +141,13 @@ export const styles = /* css */ `
   .model-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .model-empty { font-size: 10px; opacity: 0.5; font-style: italic; padding: 4px 0; }
 
-  /* 模型标题栏右侧 defaultOn 开关 — iOS 风格 toggle switch
-     尺寸 32x18, knob 12x12, track 边框 1px 计入外框。
-     几何: 容器 32x18, knob (32-12)/2=10 剩余水平空间, knob 水平居中时 top=(18-12)/2=3
-     off 位: left=3      (3 + 12 + border=1 = 16, 离右边 16)
-     on  位: left=3+16=19 (翻译 16px, 离右边 1px)
-     用显式 track + knob 子元素, 避免 ::before 伪元素渲染差异 */
+  /* defaultOn switch on the right side of the model title bar — iOS style toggle switch
+
+     Size 32x18, knob 12x12, track border 1px including outer frame.
+     Geometry: Container 32x18, knob (32-12)/2=10 Remaining horizontal space, when the knob is horizontally centered top=(18-12)/2=3
+     off Bit: left=3      (3 + 12 + border=1 = 16, away from the right 16)
+     on  Bit: left=3+16=19 (Translate 16px, off right 1px)
+     Use explicit track + knob Child elements, avoid ::before pseudo-element rendering differences */
   .model-switch {
     position: relative;
     display: inline-block;
@@ -151,10 +156,12 @@ export const styles = /* css */ `
     flex: 0 0 32px;
     cursor: pointer;
     vertical-align: middle;
-    /* 覆盖全局 label { opacity: 0.7 } — 那是给字段标签 (uppercase 灰字) 用的,
-       作为 <label> 的 switch 必须显式还原不透明才能显示本色 */
+    /* Override global label { opacity: 0.7 } — that is for field labels (uppercase gray text),
+
+       as <label> The switch must explicitly restore opacity to show true color */
     opacity: 1;
-    /* 也重置 label 的其他全局样式 */
+    /* Also resets other global styles of label */
+
     text-transform: none;
     letter-spacing: normal;
     margin: 0;

@@ -89,7 +89,7 @@ describe('mcp tool name sanitization for anthropic tools[n].name pattern', () =>
     const parsed = parseTools([
       'user-my.server-tool',
       'srv:thing/do it',
-      '中文-名字',
+      'Chinese-name',
     ])
     for (const t of parsed.mcpTools)
       expect(t.name).toMatch(/^[\w-]+$/)

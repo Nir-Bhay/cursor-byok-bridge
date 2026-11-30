@@ -23,21 +23,31 @@ export const SHELL_FILE_OUTPUT_THRESHOLD_BYTES = 40_000n;
 
 // Cursor shell timeout behavior enum value.
 //
-// IMPORTANT: 对齐 3.0.16 proto 的 agent.v1.TimeoutBehavior enum:
+// IMPORTANT: Align agent.v1.TimeoutBehavior enum for 3.0.16 proto:
+
 //   UNSPECIFIED = 0
 //   CANCEL = 1
-//   BACKGROUND = 2   ← 这里
+//   BACKGROUND = 2 ← here
+
 //
-// Bug 历史: 此常量原为 1, 对应 CANCEL, 导致 Cursor 客户端把 shell tool call
-// 误识别为 "cancelled" 状态, UI 触发 fallback 显示 "Command failed to generate".
-// 修正为 2 (BACKGROUND) 之后, shell tool call 在 UI 里显示为正常的后台执行态.
-// 详见 analysis/checkpoint-revert-protocol.md 的 Round D 记录.
+// Bug history: This constant was originally 1, corresponding to CANCEL, causing the Cursor client to call the shell tool
+
+// Misidentified as "cancelled" status, UI triggers fallback to display "Command failed to generate".
+
+// After correcting to 2 (BACKGROUND), the shell tool call is displayed as a normal background execution state in the UI.
+
+// See the Round D record in analysis/checkpoint-revert-protocol.md for details.
+
 export const SHELL_TIMEOUT_BEHAVIOR_BACKGROUND = 2;
 
-// 空窗期 idle hint: 模型输出文本后长时间无新事件时,
-// 注入 thinkingCompleted 让客户端从 streaming_text 转到 waiting_server_next,
-// 下一个 heartbeat 将触发 "Generating response" 状态显示。
-// 避免兼容性较差的模型提供商 (如 GLM 不流式 tool_use) 导致 UI 看起来卡死。
+// Idle window period idle hint: When there are no new events for a long time after the model outputs text,
+
+// Inject thinkingCompleted to let the client go from streaming_text to waiting_server_next,
+
+// The next heartbeat will trigger the "Generating response" status display.
+
+// Avoid less compatible model providers (such as GLM not streaming tool_use) causing the UI to look stuck.
+
 export const IDLE_HINT_AFTER_MS = 3_000;
 
 // Heuristic compaction policy:
@@ -47,5 +57,6 @@ export const COMPACTION_MEDIUM_BODY_THRESHOLD = 2;
 export const COMPACTION_MEDIUM_BODY_KEEP_TAIL = 2;
 export const COMPACTION_LONG_BODY_THRESHOLD = 8;
 export const COMPACTION_LONG_BODY_KEEP_TAIL = 6;
-// 条数之外再给 tail 一个体积上限 (占上下文窗口的比例), 压缩后才有余量再跑若干轮。
+// In addition to the number of lines, give tail a volume upper limit (proportion to the context window). After compression, there will be enough room to run for several more rounds.
+
 export const COMPACTION_TAIL_BUDGET_RATIO = 0.25;

@@ -71,8 +71,10 @@ export async function persistConversationCheckpoint(checkpoint: PersistedConvers
 }
 
 /**
- * 获取指定会话的 committed checkpoint (默认)。
- * 恢复历史时只用 committed，不用 draft。
+ * Get the committed checkpoint of the specified session (default).
+
+ * When restoring history, only use committed instead of draft.
+
  */
 export async function getPersistedConversationCheckpoint(
     conversationId: string,
@@ -102,7 +104,8 @@ export async function getPersistedConversationCheckpoint(
     };
 }
 
-/** 清除指定会话的 draft checkpoint (provider error 后调用) */
+/** Clear the draft checkpoint of the specified session (called after provider error) */
+
 export async function clearDraftCheckpoint(conversationId: string): Promise<void> {
     if (!conversationId) return;
     await getAgentDatabase().run(
@@ -112,12 +115,16 @@ export async function clearDraftCheckpoint(conversationId: string): Promise<void
 }
 
 /**
- * 清除指定会话的 sqlite checkpoint。
+ * Clears the sqlite checkpoint for the specified session.
+
  *
- * 使用场景: 客户端发送空 conversationState + sqlite 里有旧 checkpoint →
- * 判定为 revert / 用户主动重置 → 清空以避免污染下一次重建。
+ * Usage scenario: The client sends empty conversationState + there is an old checkpoint in sqlite →
+
+ * Determined as revert / user-initiated reset → clear to avoid contaminating the next rebuild.
+
  *
- * 详见 analysis/checkpoint-revert-protocol.md 的 P0 修复方案。
+ * See the P0 fix in analysis/checkpoint-revert-protocol.md for details.
+
  */
 export async function clearPersistedConversationCheckpoint(conversationId: string): Promise<void> {
     if (!conversationId) return;

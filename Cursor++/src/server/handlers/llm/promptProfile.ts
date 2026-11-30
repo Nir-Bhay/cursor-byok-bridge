@@ -9,9 +9,11 @@ export interface ProviderPromptProfile {
     readonly observedSystemPromptHashes: string[];
     readonly promptVocabulary: string[];
     readonly toolCatalog: ProviderToolCatalog;
-    /** 实际 API 模型名 (如 gpt-5.4, claude-sonnet-4-5), 用于 system prompt 注入 */
+    /** Actual API model name (such as gpt-5.4, claude-sonnet-4-5), used for system prompt injection */
+
     readonly apiModel: string;
-    /** 是否为 thinking 模型 — 来自 providers.json 显式配置,不靠模型名猜测 */
+    /** Whether it is a thinking model - explicit configuration from providers.json, no guessing based on model name */
+
     readonly thinking: boolean;
 }
 
@@ -20,9 +22,12 @@ const GEMINI_HASHES = ['c105cc31867c', 'b91ffbc687c5'];
 const ANTHROPIC_HASHES = ['official-hook-sample'];
 
 export function resolvePromptProfile(modelId: string): ProviderPromptProfile {
-    // composer-* 是 Cursor 客户端内部的 "fallback 路由名" (composer-2-fast / composer-2-low 等),
-    // 不对应任何具体 provider 模型,也不要求登记到 providers.json。
-    // 这里单独走 fallback 路径, 避免 resolveModel() 对未登记 modelId 抛 ModelNotFoundError。
+    // composer-* is the "fallback route name" internal to the Cursor client (composer-2-fast / composer-2-low, etc.),
+
+    // It does not correspond to any specific provider model, nor does it require registration in providers.json.
+
+    // Take the fallback path separately here to avoid resolveModel() throwing ModelNotFoundError for unregistered modelId.
+
     if (modelId.startsWith('composer-')) {
         const provider: Provider = 'anthropic';
         const toolCatalog = getProviderToolCatalog(provider, 'fallback');

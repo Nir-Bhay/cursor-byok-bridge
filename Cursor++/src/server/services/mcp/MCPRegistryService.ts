@@ -1,13 +1,18 @@
 /**
- * aiserver.v1.MCPRegistryService — MCP 服务器注册表
+ * aiserver.v1.MCPRegistryService — MCP server registry
+
  *
- * 1 方法:
- *   - GetKnownServers (unary) — 获取已知 MCP 服务器列表
- *     Cursor 用于发现和展示可用的 MCP (Model Context Protocol) 服务器
+ * 1 method:
+
+ *   - GetKnownServers (unary) — Get a list of known MCP servers
+
+ *     Cursor is used to discover and display available MCP (Model Context Protocol) servers
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  *
- * BYOK: 返回空列表 (用户通过本地 .cursor/mcp.json 配置 MCP 服务器)
+ * BYOK: Returns an empty list (the user configures the MCP server through local .cursor/mcp.json)
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { MCPRegistryService } from '../../gen/aiserver_v1_pb';

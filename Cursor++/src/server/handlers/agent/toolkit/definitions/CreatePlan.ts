@@ -2,17 +2,22 @@ import { arr, str } from '../shared';
 import type { ToolRegistryEntry } from '../types';
 
 /**
- * CreatePlan — Plan Mode 专用工具
+ * CreatePlan — Plan Mode special tool
+
  *
  * Proto: createPlanToolCall (field 17)
  * Args: CreatePlanArgs { plan, todos[], overview, name, is_project?, phases[] }
  * Result: CreatePlanResult { plan_uri, oneof { success: {}, error: { error } } }
  *
- * 流程: 交互握手 (CreatePlanRequestQuery → CreatePlanRequestResponse)
- * 客户端创建 .plan.md 文件并返回 planUri。
+ * Process: Interactive handshake (CreatePlanRequestQuery → CreatePlanRequestResponse)
+
+ * The client creates the .plan.md file and returns the planUri.
+
  *
- * 此工具不暴露给 LLM（由系统在 Plan Mode 下自动注入），
- * 但需要注册以处理 LLM 主动调用 CreatePlan 的情况。
+ * This tool is not exposed to LLM (automatically injected by the system in Plan Mode),
+
+ * However, registration is required to handle situations where LLM actively calls CreatePlan.
+
  */
 const CREATE_PLAN_TOOL = {
     name: 'CreatePlan',

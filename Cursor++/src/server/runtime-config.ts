@@ -1,23 +1,33 @@
 /**
- * Runtime config 兼容垫片
+ * Runtime config compatible shim
+
  *
- * 历史:此文件曾承载所有 LLM provider 的 baseUrl + apiKey + host/port,
- * 在 BYOK 重新设计后,Provider 凭据移交给 ~/.ccursor/providers.json,
- * server host/port 移交给 ~/.ccursor/routes.json。
+ * History: This file once hosted the baseUrl + apiKey + host/port of all LLM providers,
+
+ * After BYOK redesign, Provider credentials are moved to ~/.ccursor/providers.json,
+
+ * server host/port is handed over to ~/.ccursor/routes.json.
+
  *
- * 本文件保留:
- *   - `Provider` 类型别名 (映射到 ProviderType, 部分历史代码仍引用)
- *   - `config.server.{host,port}` 只读视图 (读取 routesStore)
- *   - `initRuntimeConfig()` 兼容签名 (现在仅持久化 host/port 到 routes.json)
+ * This document retains:
+
+ *   - `Provider` type alias (mapped to ProviderType, still referenced by some historical codes)
+
+ *   - `config.server.{host,port}` read-only view (read routesStore)
+
+ *   - `initRuntimeConfig()` compatible signature (now only persists host/port to routes.json)
+
  *
- * 不再持有任何 LLM provider 凭据。
+ * No longer holds any LLM provider credentials.
+
  */
 import type { ProviderType } from './data/defaults'
 import { loadRoutes, setServerHost, setServerPort } from './config/routesStore'
 
 export type Provider = ProviderType
 
-/** 只读视图: 调用方读 config.server.host/port 时实时取自 routes.json */
+/** Read-only view: When the caller reads config.server.host/port, it is taken from routes.json in real time */
+
 export const config = {
   server: {
     get host() {
@@ -41,8 +51,10 @@ export async function initRuntimeConfig(init: RuntimeConfigInit): Promise<void> 
     await setServerPort(init.port)
 }
 
-/** 历史接口: 当前实现按 providers.json 的 provider type 集合返回 */
+/** Historical interface: The current implementation is returned by the provider type collection of providers.json */
+
 export function getAvailableProviders(): Provider[] {
-  // 仅作占位; 真正的"模型可用性"由 providersStore + availableModels 合并决定
+  // Just a placeholder; the real "model availability" is determined by the merger of providersStore + availableModels
+
   return ['anthropic', 'openai-chat', 'openai-responses', 'gemini']
 }

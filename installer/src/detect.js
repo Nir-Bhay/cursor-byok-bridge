@@ -1,5 +1,6 @@
 /**
- * 定位 Cursor 安装路径 — 跨平台支持
+ * Locating the Cursor installation path - cross-platform support
+
  *
  * macOS:
  *   /Applications/Cursor.app/Contents/Resources/app
@@ -18,9 +19,12 @@
  *   %ProgramFiles%\Cursor\resources\app
  *   %ProgramFiles(x86)%\Cursor\resources\app
  *
- * 环境变量覆盖:
- *   CCURSOR_CURSOR_ROOT=/path/to/cursor/app   —— 绝对路径指向 resources/app 目录
- *   优先级最高,绕过所有自动检测
+ * Environment variable override:
+
+ *   CCURSOR_CURSOR_ROOT=/path/to/cursor/app - the absolute path points to the resources/app directory
+
+ *   Highest priority, bypassing all automatic detection
+
  */
 import { existsSync, readFileSync } from 'fs';
 import { homedir, platform } from 'os';
@@ -68,7 +72,8 @@ function getCandidateRoots() {
 }
 
 function getExtensionHostPath(appRoot) {
-  // Node 的 join 会按平台输出正确的分隔符
+  // Node's join will output the correct delimiter according to the platform
+
   return join(appRoot, 'out', 'vs', 'workbench', 'api', 'node', 'extensionHostProcess.js');
 }
 
@@ -130,7 +135,8 @@ export function findCursorPathsDetailed() {
     return { paths, diagnostic };
   }
 
-  // 2. 自动检测 — Cursor 沿用 VS Code 的未打包 app/ 目录结构, 不使用 app.asar
+  // 2. Automatic detection - Cursor follows the unpackaged app/ directory structure of VS Code and does not use app.asar
+
   const candidates = getCandidateRoots();
   let foundProductJsonWithoutWorkbench = null;
 
@@ -164,12 +170,14 @@ export function findCursorPathsDetailed() {
   return { paths: null, diagnostic };
 }
 
-/** 兼容旧调用 —— 仅返回 paths 或 null */
+/** Compatible with old calls - only returns paths or null */
+
 export function findCursorPaths() {
   return findCursorPathsDetailed().paths;
 }
 
-/** 格式化诊断信息为人类可读的多行字符串 */
+/** Format diagnostic information as a human-readable multi-line string */
+
 export function formatDiagnostic(diagnostic) {
   const lines = [];
   lines.push(`Platform: ${diagnostic.platform}`);

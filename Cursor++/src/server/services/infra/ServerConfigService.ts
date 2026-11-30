@@ -1,15 +1,21 @@
 /**
- * aiserver.v1.ServerConfigService — 服务器配置服务
+ * aiserver.v1.ServerConfigService — Server configuration service
+
  *
- * 1 方法:
- *   - GetServerConfig (unary) — 获取服务器配置
- *     返回: BugConfig, IndexingConfig, ChatConfig, Http2Config, ProfilingConfig,
+ * 1 method:
+
+ *   - GetServerConfig (unary) — Get server configuration
+
+ *     Returns: BugConfig, IndexingConfig, ChatConfig, Http2Config, ProfilingConfig,
+
  *           MetricsConfig, BackgroundComposerConfig, AutoContextConfig,
- *           ModelMigrations, MemoryMonitorConfig, FolderSizeLimit 等
+ *           ModelMigrations, MemoryMonitorConfig, FolderSizeLimit, etc.
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  *
- * 配置内容参照官方服务器实际返回值，由 handlers/server/config.ts 构造。
+ * The configuration content refers to the actual return value of the official server and is constructed by handlers/server/config.ts.
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { ServerConfigService } from '../../gen/aiserver_v1_pb';

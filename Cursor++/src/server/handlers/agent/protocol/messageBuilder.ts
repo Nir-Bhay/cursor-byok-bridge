@@ -78,7 +78,8 @@ ${entries.join('\n')}${omittedNotice}
 </agent_skills>`
 }
 
-/** 对齐 3.17 rX(): 2% token 预算，依次缩描述、去描述、最后省略目录项。 */
+/** Alignment 3.17 rX(): 2% token budget, sequentially shorten the description, remove the description, and finally omit the directory entry. */
+
 export function buildAgentSkillsSection(
   allSkills: ParsedAgentSkill[],
   agentTokenLimit?: number,
@@ -141,9 +142,11 @@ export function buildAgentSkillsSection(
 }
 
 /**
- * 从 ParsedRunRequest 构造官方风格的首轮 messages 数组。
+ * Constructs an official-style first-round messages array from ParsedRunRequest.
+
  *
- * 目前按官方抓包对齐为三段:
+ * Currently, the official packet capture is aligned into three segments:
+
  *   1) system
  *   2) preamble user (<user_info>/<agent_transcripts>/<rules>/<agent_skills>)
  *   3) current-turn user (<user_query>)
@@ -154,7 +157,8 @@ export function buildMessages(
 ): [LLMMessage, LLMMessage, LLMMessage] {
   const userQueryText = buildCurrentUserTurn(parsed)
 
-  // 当用户附带图片时,构建 LLMContentBlock[] 而非纯文本
+  // When user attaches image, build LLMContentBlock[] instead of plain text
+
   let currentUserContent: string | LLMContentBlock[]
   if (parsed.selectedImages.length > 0) {
     const imageBlocks: LLMContentBlock[] = parsed.selectedImages.map(img => ({
@@ -176,12 +180,17 @@ export function buildMessages(
 }
 
 /**
- * 组装 system prompt
+ * Assembly system prompt
+
  *
- * 按 promptProfile 分发到三套模板:
- * - composer-fallback  → Composer 轻量 prompt
- * - openai-chat / openai-responses → GPT 专用架构
- * - 其他 (Anthropic / Gemini) → 主模板
+ * Distributed to three sets of templates according to promptProfile:
+
+ * - composer-fallback → Composer lightweight prompt
+
+ * - openai-chat / openai-responses → GPT-specific architecture
+
+ * - Other (Anthropic / Gemini) → Main Template
+
  */
 function buildSystemPrompt(parsed: ParsedRunRequest, promptProfile: ProviderPromptProfile): string {
   let base: string
@@ -208,32 +217,50 @@ function buildSystemPrompt(parsed: ParsedRunRequest, promptProfile: ProviderProm
 }
 
 /**
- * 组装 preamble user message。
+ * Assemble the preamble user message.
+
  *
- * 承载官方前置 user scaffold。块顺序:
+ * Hosts the official front-end user scaffold. Block order:
+
  *   <user_info>
  *   <agent_transcripts>
  *   <ide_state>              ← Step 2
  *   <rules>
- *   <agent_skills>           精简 Skill catalog（2% token budget）
- *   <manually_attached_skills> 用户手动 @ 的 Skill 完整正文
+ *   <agent_skills> Streamline Skill catalog (2% token budget)
+
+ *   <manually_attached_skills> Full text of Skills manually @ by user
+
  *   <attached_docs>          ← Step 2
- *   <cursor_commands>        ← Step 2 用户触发的 /command
+ *   <cursor_commands> ← Step 2 User-triggered /command
+
  *   <mcp_instructions>       ← Step 2
- *   <extra_context>          ← Step 2 (blob 分支待 Step 4)
- *   <code_selections>        ← 用户框选代码 (Past Chats 除外) — selectedContext 通道
- *   <past_chats>             ← @ 历史对话 (拆自 codeSelections) — selectedContext 通道
- *   <terminal_selections>    ← 用户框选终端输出 — selectedContext 通道
- *   <attached_files>         ← @ 整个文件 — requestContext.file_contents 通道 (map)
- *   <attached_folders>       ← @ Folder 目录树 — requestContext.project_layouts 通道
- *   <external_links>         ← @ 链接/PDF — selectedContext 通道
- *   <attached_subagents>     ← @ subagent — selectedContext 通道
- *   <attached_browsers>      ← @ 浏览器页面 — selectedContext 通道
- *   <recent_agents>          ← 最近对话摘要 — selectedContext 通道
+ *   <extra_context> ← Step 2 (blob branch to be Step 4)
+
+ *   <code_selections> ← User box selection code (except Past Chats) — selectedContext channel
+
+ *   <past_chats> ← @ Historical conversations (split from codeSelections) — selectedContext channel
+
+ *   <terminal_selections> ← User box selection terminal output — selectedContext channel
+
+ *   <attached_files> ← @ Entire files — requestContext.file_contents channel (map)
+
+ *   <attached_folders> ← @ Folder directory tree — requestContext.project_layouts channel
+
+ *   <external_links> ← @links/PDF — selectedContext channel
+
+ *   <attached_subagents> ← @ subagent — selectedContext channel
+
+ *   <attached_browsers> ← @ browser page — selectedContext channel
+
+ *   <recent_agents> ← Summary of recent conversations — selectedContext channel
+
  *
- * 已刻意跳过的 git 字段 (gitDiff / gitDiffFromBranchToMain / gitCommits /
- *   gitPrDiffSelections / selectedPullRequests): 见 types.ts 里的说明,
- *   改由 LLM 主动用 Shell tool 跑 git 命令获取。
+ * git fields that have been intentionally skipped (gitDiff / gitDiffFromBranchToMain / gitCommits /
+
+ *   gitPrDiffSelections / selectedPullRequests): See description in types.ts,
+
+ *   Instead, LLM takes the initiative to use the Shell tool to run the git command to obtain it.
+
  */
 function buildPreambleUserMessage(parsed: ParsedRunRequest): string {
   const parts: string[] = []
@@ -263,12 +290,14 @@ Agent transcripts (past chats) live in ${parsed.env.agentTranscriptsFolder}. The
 </agent_transcripts>`)
   }
 
-  // ── <ide_state> ── (来自 selectedContext.invocation_context.ide_state)
+  // ── <ide_state> ── (from selectedContext.invocation_context.ide_state)
+
   const ideSection = buildIdeStateSection(parsed)
   if (ideSection)
     parts.push(ideSection)
 
-  // ── <rules> — always eager / agentFetched lazy / fileGlobbed 随 Read 注入 ──
+  // ── <rules> — always eager / agentFetched lazy / fileGlobbed injected with Read ──
+
   const requestableRules = parsed.projectRules.filter(rule => !isAutoAttachedRule(rule, parsed.env.workspacePaths ?? []))
   if (parsed.userRules.length > 0 || parsed.alwaysRules.length > 0 || requestableRules.length > 0) {
     let rulesSection = `<rules>
@@ -316,12 +345,14 @@ ${parsed.cloudRule.trim()}
 </cloud_instructions>`)
   }
 
-  // ── <agent_skills> — 官方 2% catalog budget，正文由 Read 按需获取 ──
+  // ── <agent_skills> — Official 2% catalog budget, text available on demand from Read ──
+
   const skillsSection = buildAgentSkillsSection(parsed.agentSkills, parsed.contextTokenLimit)
   if (skillsSection)
     parts.push(skillsSection)
 
-  // ── 手动 @ Skill：完整 SKILL.md 正文直接内联，不要求再次 Read ──
+  // ── Manual @ Skill: The complete SKILL.md text is directly inlined, no need to read again ──
+
   if (parsed.selectedSkills.length > 0) {
     const selected = parsed.selectedSkills.filter(skill => skill.content.trim().length > 0)
     if (selected.length > 0) {
@@ -350,7 +381,8 @@ ${body}
 </cursor_rules_context>`)
   }
 
-  // ── <attached_docs> ── (用户 @ 的 @Docs 引用,只含 docId + name)
+  // ── <attached_docs> ── (@Docs reference of user @, only contains docId + name)
+
   if (parsed.documentations.length > 0) {
     let docsSection = `<attached_docs description="Documentation references the user attached. Fetch their content with the appropriate doc tool before relying on them.">\n`
     for (const doc of parsed.documentations) {
@@ -360,7 +392,8 @@ ${body}
     parts.push(docsSection)
   }
 
-  // ── <cursor_commands> ── (用户触发的 /command 定义)
+  // ── <cursor_commands> ── (user-triggered /command definition)
+
   if (parsed.cursorCommands.length > 0) {
     let cmdSection = `<cursor_commands description="Commands the user invoked via /<name>. Follow each command's content as an instruction for this turn.">\n`
     for (const cmd of parsed.cursorCommands) {
@@ -370,9 +403,12 @@ ${body}
     parts.push(cmdSection)
   }
 
-  // ── <mcp_instructions> ── (每个 MCP server 的 use instructions)
-  // 合并 requestContext.mcp_instructions 与 mcp_file_system_options.mcpDescriptors.serverUseInstructions,
-  // 按 serverName 去重,前者优先。
+  // ── <mcp_instructions> ── (use instructions for each MCP server)
+
+  // Merge requestContext.mcp_instructions and mcp_file_system_options.mcpDescriptors.serverUseInstructions,
+
+  // Press serverName to remove duplicates, the former takes precedence.
+
   const mcpInstrMap = new Map<string, string>()
   for (const ins of parsed.mcpInstructions) {
     if (ins.serverName && ins.instructions)
@@ -391,7 +427,8 @@ ${body}
     parts.push(mcpSection)
   }
 
-  // ── <extra_context> ── (inline data 条目;blob 分支等 Step 4 通过 blob store 取回)
+  // ── <extra_context> ── (inline data entry; blob branch, etc. Step 4 retrieved through blob store)
+
   const extraInlineEntries = parsed.extraContextEntries.filter(e => typeof e.data === 'string' && e.data.length > 0)
   const extraBlobCount = parsed.extraContextEntries.filter(e => e.blobId).length
   if (extraInlineEntries.length > 0 || extraBlobCount > 0) {
@@ -400,16 +437,20 @@ ${body}
       extraSection += `<extra_context_entry>${escapeXml(entry.data!)}</extra_context_entry>\n`
     }
     if (extraBlobCount > 0) {
-      // 暂以占位的形式保留痕迹,真正取回数据待 Step 4
+      // Temporarily retain the traces in the form of placeholders, and the actual data will be retrieved in Step 4
+
       extraSection += `<extra_context_pending blob_count="${extraBlobCount}" />\n`
     }
     extraSection += `</extra_context>`
     parts.push(extraSection)
   }
 
-  // ── <code_selections> ── (编辑器框选 + ⌘+L 产生的代码片段)
-  // Past Chats 不走 codeSelections 通道 (实测:Past Chats 是 @ agent-transcripts/*.jsonl 文件,
-  // 走 requestContext.fileContents map,下方 <attached_files> 块里按 path 识别拆分)
+  // ── <code_selections> ── (code snippet generated by editor box selection + ⌘+L)
+
+  // Past Chats does not use the codeSelections channel (actual test: Past Chats are @ agent-transcripts/*.jsonl files,
+
+  // Go to requestContext.fileContents map, and split according to path identification in the <attached_files> block below)
+
   if (parsed.codeSelections.length > 0) {
     let section = `<code_selections description="Code the user framed as relevant to this request. Treat each selection as the exact region the user wants you to focus on.">\n`
     for (const sel of parsed.codeSelections) {
@@ -417,7 +458,8 @@ ${body}
       if (sel.relativePath)
         attrs.push(`relativePath="${escapeXml(sel.relativePath)}"`)
       if (sel.range) {
-        // 注: proto 的 line/column 通常是 0-based,注入时 +1 换算为人类可读
+        // Note: The line/column of proto is usually 0-based, +1 is converted to human readable when injected.
+
         attrs.push(`lines="${sel.range.startLine + 1}-${sel.range.endLine + 1}"`)
       }
       section += `<code_selection ${attrs.join(' ')}>${escapeXml(sel.content)}</code_selection>\n`
@@ -426,7 +468,8 @@ ${body}
     parts.push(section)
   }
 
-  // ── <terminal_selections> ── (用户框选的终端输出片段)
+  // ── <terminal_selections> ── (Terminal output fragment selected by user)
+
   if (parsed.terminalSelections.length > 0) {
     let section = `<terminal_selections description="Terminal output the user highlighted. The content is literal shell output; do not reinterpret as source code.">\n`
     for (const sel of parsed.terminalSelections) {
@@ -444,18 +487,24 @@ ${body}
   }
 
   // ── <attached_files> + <past_chats> ──
-  // 来自 requestContext.file_contents (map<path,content>)。按 path 分流:
-  //   - path 含 "agent-transcripts" 视为 Past Chat (Cursor 把 @ Past Chat 渲染为 @ transcript 文件)
-  //   - 其他路径为正常 @ 文件
-  // 拆成两个 XML 块让 LLM 区分"当前代码文件"和"历史对话记录"的语义。
+  // From requestContext.file_contents(map<path,content>). Branch by path:
+
+  //   - path containing "agent-transcripts" is treated as Past Chat (Cursor renders @ Past Chat as @ transcript file)
+
+  //   - Other paths are normal @ files
+
+  // Splitting into two XML chunks allows LLM to distinguish the semantics of "current code file" and "historical conversation records".
+
   const fileEntries = Object.entries(parsed.fileContents).filter(([p, c]) => p && c)
   if (fileEntries.length > 0) {
     const pastChatEntries = fileEntries.filter(([p]) => p.includes('agent-transcripts'))
     const normalFileEntries = fileEntries.filter(([p]) => !p.includes('agent-transcripts'))
 
     if (normalFileEntries.length > 0) {
-      // 不注入文件全文 — 只告知 LLM 用户引用了哪些文件,由 LLM 按需用 ReadFile 读取。
-      // 官方 server 走 retrieval 索引服务做摘要,BYOK 简化为路径+大小提示。
+      // Do not inject the full text of the file - only tell LLM which files the user has referenced, and LLM will use ReadFile to read them on demand.
+
+      // The official server uses the retrieval index service for summary, and BYOK is simplified to path + size prompt.
+
       const inlineThreshold = 2000
       let section = `<attached_files description="Files the user referenced via @File. Read them with the ReadFile tool to see their contents.">\n`
       for (const [path, content] of normalFileEntries) {
@@ -479,9 +528,12 @@ ${body}
     }
   }
 
-  // ── <attached_folders> ── (@ Folder — 来自 requestContext.project_layouts)
-  // repeated LsDirectoryTreeNode,递归目录结构,JSON 化压入 XML 让 LLM 自行理解布局。
-  // 避免 server 端手展开树 (会膨胀 token),LLM 对 JSON 树结构有较好理解能力。
+  // ── <attached_folders> ── (@ Folder — from requestContext.project_layouts)
+
+  // repeated LsDirectoryTreeNode, recursive directory structure, JSON push into XML to let LLM understand the layout by itself.
+
+  // Avoid manually expanding the tree on the server side (which will expand the token). LLM has a better understanding of the JSON tree structure.
+
   if (parsed.projectLayouts.length > 0) {
     let section = `<attached_folders description="Folders the user attached. Each node is a LsDirectoryTreeNode JSON — use Read / Glob to dive into specific files.">\n`
     for (const node of parsed.projectLayouts) {
@@ -493,7 +545,8 @@ ${body}
     parts.push(section)
   }
 
-  // ── <external_links> ── (用户 @ 的 URL/PDF;pdfContent 已是解析后的文本)
+  // ── <external_links> ── (User @’s URL/PDF; pdfContent is already the parsed text)
+
   if (parsed.externalLinks.length > 0) {
     let section = `<external_links description="External resources the user attached. Fetch or consult each as needed for this turn.">\n`
     for (const link of parsed.externalLinks) {
@@ -502,7 +555,8 @@ ${body}
         attrs.push(`filename="${escapeXml(link.filename)}"`)
       if (link.isPdf)
         attrs.push(`type="pdf"`)
-      // PDF 已有正文时 inline 内容供 LLM 直接阅读;否则只留链接(LLM 可用 webFetch 取)
+      // When the PDF already has text, the inline content is available for LLM to read directly; otherwise, only the link is left (LLM can use webFetch to retrieve it)
+
       const inner = link.isPdf && link.pdfContent ? escapeXml(link.pdfContent) : ''
       section += `<external_link ${attrs.join(' ')}>${inner}</external_link>\n`
     }
@@ -510,7 +564,8 @@ ${body}
     parts.push(section)
   }
 
-  // ── <attached_subagents> ── (用户 @ 的 subagent;只有 name,具体能力注册表由 server 解析)
+  // ── <attached_subagents> ── (subagent of user @; only name, the specific capability registry is parsed by the server)
+
   if (parsed.selectedSubagents.length > 0) {
     let section = `<attached_subagents description="Subagents the user requested for this task. Consider delegating the appropriate work to them via the task tool.">\n`
     for (const sa of parsed.selectedSubagents)
@@ -519,7 +574,8 @@ ${body}
     parts.push(section)
   }
 
-  // ── <attached_browsers> ── (Cursor 浏览器集成中用户 @ 的页面)
+  // ── <attached_browsers> ── (User @'s page in Cursor browser integration)
+
   if (parsed.selectedBrowsers.length > 0) {
     let section = `<attached_browsers description="Browser pages the user attached. Use webFetch to read full content if relevant.">\n`
     for (const br of parsed.selectedBrowsers) {
@@ -532,8 +588,10 @@ ${body}
     parts.push(section)
   }
 
-  // ── <recent_agents> ── (最近对话列表,用户可能想引用其中某个历史对话;
-  // 只含元数据, 如需正文 LLM 应用 Read tool 读 agentTranscriptsFolder/<uuid>.jsonl)
+  // ── <recent_agents> ── (Recent conversation list, the user may want to quote one of the historical conversations;
+
+  // Only contains metadata, if you need the text LLM application Read tool read agentTranscriptsFolder/<uuid>.jsonl)
+
   if (parsed.recentAgentsContext.length > 0) {
     let section = `<recent_agents description="Recent prior agent conversations in this workspace. Read the transcript file when the user references one.">\n`
     for (const agent of parsed.recentAgentsContext) {
@@ -548,7 +606,8 @@ ${body}
   return parts.join('\n\n')
 }
 
-/** 组装 <ide_state> XML 块;当 ideState 为空或无文件时返回 null */
+/** Assemble <ide_state> XML block; returns null when ideState is empty or has no file */
+
 function buildIdeStateSection(parsed: ParsedRunRequest): string | null {
   const ide = parsed.ideState
   if (!ide)

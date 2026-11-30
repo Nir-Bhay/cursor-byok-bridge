@@ -1,17 +1,26 @@
 /**
  * OpenAI Responses API Provider
  *
- * 走 POST /v1/responses + SSE streaming, 区别于 openai.ts 的 Chat Completions API。
+ * Take POST /v1/responses + SSE streaming, which is different from the Chat Completions API of openai.ts.
+
  *
- * 关键差异:
- *   - 输入: instructions (system) + input items[] (非 messages[])
- *   - 输出: ResponseStreamEvent 联合类型 (非 choices[].delta)
- *   - 工具: function_call 是独立 output item, 不嵌套在 message 里
- *   - 推理: reasoning: { effort, summary } 对象 (非 reasoning_effort 顶层字段)
- *   - 存储: store=false (BYOK 不存储到 OpenAI 服务端)
- *   - 内置工具: web_search / image_generation 由 OpenAI 服务端执行
+ * Key differences:
+
+ *   - Input: instructions (system) + input items[] (not messages[])
+
+ *   - Output: ResponseStreamEvent union type (not choices[].delta)
+
+ *   - Tool: function_call is an independent output item, not nested in message
+
+ *   - reasoning: { effort, summary } object (not reasoning_effort top-level field)
+
+ *   - Storage: store=false (BYOK is not stored in the OpenAI server)
+
+ *   - Built-in tools: web_search / image_generation are executed by the OpenAI server
+
  *
- * 参考: Codex CLI (codex-rs/core/src/client.rs) 的 HTTP/SSE 路径
+ * Reference: HTTP/SSE path for Codex CLI (codex-rs/core/src/client.rs)
+
  */
 import type { ResponseCreateParamsStreaming } from 'openai/resources/responses/responses'
 import OpenAI from 'openai'
@@ -60,7 +69,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
       stream: true,
       store: false,
       input: encoded.items,
-      // noMaxTokens 开启时不发 max_output_tokens,由模型自行决定输出长度
+      // When noMaxTokens is turned on, max_output_tokens will not be sent, and the output length will be determined by the model.
+
       ...(request.maxTokens != null ? { max_output_tokens: request.maxTokens } : {}),
       ...(request.conversationId ? { prompt_cache_key: request.conversationId } : {}),
       ...(request.serviceTier ? { service_tier: request.serviceTier } : {}),
@@ -75,37 +85,43 @@ export class OpenAIResponsesProvider implements LLMProvider {
       params.tool_choice = 'auto'
     }
 
-    // Reasoning — Responses API 用 reasoning 嵌套对象 (非顶层 reasoning_effort)
+    // Reasoning — Responses API use reasoning Nested objects (non-top level reasoning_effort)
+
     if (request.thinkingLevel) {
       params.reasoning = {
         effort: request.thinkingLevel,
         summary: 'auto',
       }
-      // encrypted_content 用于多轮保留推理上下文 (参照 Codex CLI)
+      // encrypted_content is used to preserve inference context across multiple rounds (see Codex CLI)
+
       params.include = ['reasoning.encrypted_content']
     }
 
     const stream = await this.client.responses.create(params)
 
-    // 跟踪活跃的 function_call items (item_id → { callId, name, hadDeltas })
+    // Track active function_call items (item_id → { callId, name, hadDeltas })
+
     const activeCalls = new Map<string, { callId: string, name: string, hadDeltas: boolean }>()
     let sawToolCalls = false
 
     for await (const event of stream) {
       switch (event.type) {
-        // ── 文本输出 ──
+        // ──Text output──
+
         case 'response.output_text.delta': {
           yield { type: 'text_delta', text: event.delta }
           break
         }
 
-        // ── 推理 (thinking) ──
+        // ── reasoning (thinking) ──
+
         case 'response.reasoning_summary_text.delta': {
           yield { type: 'thinking_delta', text: event.delta }
           break
         }
 
-        // ── 工具调用 ──
+        // ──Tool call──
+
         case 'response.output_item.added': {
           const item = event.item
           if (item.type === 'function_call') {
@@ -136,13 +152,15 @@ export class OpenAIResponsesProvider implements LLMProvider {
             }
           }
           else if (item.type === 'reasoning') {
-            // Pi 方式: 存整个 ResponseReasoningItem JSON 以便回传时完整还原
+            // Pi method: Save the entire ResponseReasoningItem JSON so that it can be restored completely when sending back
+
             yield { type: 'thinking_done', signature: JSON.stringify(item) }
           }
           break
         }
 
-        // ── 完成 ──
+        // ── Completed ──
+
         case 'response.completed': {
           const r = event.response
           const cachedTokens = r.usage?.input_tokens_details?.cached_tokens ?? 0
@@ -169,7 +187,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
           break
         }
 
-        // ── 失败 / 不完整 ──
+        // ── Failed / Incomplete ──
+
         case 'response.failed': {
           const err = event.response?.error
           throw new Error(`OpenAI Responses API failed: ${err?.message ?? 'unknown error'}`)
@@ -184,7 +203,8 @@ export class OpenAIResponsesProvider implements LLMProvider {
           break
         }
 
-        // 其他事件 (created, in_progress, content_part, web_search, image_gen 等) — 暂不处理
+        // Other events (created, in_progress, content_part, web_search, image_gen, etc.) — not processed yet
+
         default:
           break
       }

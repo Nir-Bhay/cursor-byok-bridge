@@ -1,12 +1,17 @@
 /**
- * aiserver.v1.ReplayChatService — 对话回放服务
+ * aiserver.v1.ReplayChatService — Conversation replay service
+
  *
- * 仅 1 个方法:
- *   - StreamReplayChat — 调试用, 用历史 conversationId 重放整段对话
+ * Only 1 method:
+
+ *   - StreamReplayChat — for debugging, replay the entire conversation using historical conversationId
+
  *
  * Transport: backendUrl (api2.cursor.sh)
- * 我们不实现任何方法 — 整服务通过 routes.json 白名单外放行到官方直通。
- * 此处保留空注册只为维持 services 目录结构完整。
+ * We do not implement any methods - the entire service is released to the official direct route through the routes.json whitelist.
+
+ * Leave the registration empty here just to keep the services directory structure intact.
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { ReplayChatService } from '../../gen/aiserver_v1_pb';

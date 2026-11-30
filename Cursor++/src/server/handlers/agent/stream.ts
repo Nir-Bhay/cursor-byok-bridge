@@ -1,9 +1,11 @@
 import type { AgentServerMessage } from '../../gen/agent_v1_pb'
 import type { LLMStreamEvent } from '../llm/types'
 /**
- * Agent 流翻译器
+ * Agent streaming translator
+
  *
- * 将 LLM streaming events 翻译为 Cursor AgentServerMessage protobuf 帧序列。
+ * Translates LLM streaming events into a sequence of Cursor AgentServerMessage protobuf frames.
+
  *
  * LLM event               → Cursor frame
  * ─────────────────────────────────────────
@@ -116,11 +118,15 @@ function normalizeBreakdownCategories(
 }
 
 /**
- * Tool type → proto Schema 注册表
+ * Tool type → proto Schema registry
+
  *
- * buildToolCall 使用此表将裸 JS 对象提升为正式的 protobuf 消息实例。
- * create(Schema, init) 会递归初始化嵌套 message 字段 (如 EditToolCall.args → EditArgs)，
- * 确保序列化后客户端能正确反序列化各层 submessage。
+ * buildToolCall uses this table to promote bare JS objects to formal protobuf message instances.
+
+ * create(Schema, init) will recursively initialize the nested message field (such as EditToolCall.args → EditArgs),
+
+ * Ensure that the client can correctly deserialize submessages at each layer after serialization.
+
  */
 const TOOL_CALL_SCHEMAS: Record<string, GenMessage<any>> = {
   readToolCall: ReadToolCallSchema,
@@ -156,7 +162,8 @@ const TOOL_CALL_DELTA_SCHEMAS: Record<string, GenMessage<any>> = {
   taskToolCallDelta: TaskToolCallDeltaSchema,
 }
 
-/** 构造 AgentServerMessage with interactionUpdate */
+/** Construct AgentServerMessage with interactionUpdate */
+
 function iu(msg: Record<string, unknown>): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -168,32 +175,38 @@ function iu(msg: Record<string, unknown>): AgentServerMessage {
   })
 }
 
-/** 构造 heartbeat 帧 */
+/** Construct heartbeat frame */
+
 export function heartbeat(): AgentServerMessage {
   return iu({ case: 'heartbeat', value: {} })
 }
 
-/** 构造 thinkingDelta 帧 */
+/** Construct thinkingDelta frame */
+
 export function thinkingDelta(text: string): AgentServerMessage {
   return iu({ case: 'thinkingDelta', value: { text, thinkingStyle: 1 } }) // 1 = THINKING_STYLE_DEFAULT
 }
 
-/** 构造 thinkingCompleted 帧 */
+/** Construct thinkingCompleted frame */
+
 export function thinkingCompleted(durationMs: number): AgentServerMessage {
   return iu({ case: 'thinkingCompleted', value: { thinkingDurationMs: durationMs } })
 }
 
-/** 构造 textDelta 帧 */
+/** Construct textDelta frame */
+
 export function textDelta(text: string): AgentServerMessage {
   return iu({ case: 'textDelta', value: { text } })
 }
 
-/** 构造 tokenDelta 帧 */
+/** Construct tokenDelta frame */
+
 export function tokenDelta(tokens: number): AgentServerMessage {
   return iu({ case: 'tokenDelta', value: { tokens } })
 }
 
-/** 构造 userMessageAppended 帧（用于后台任务完成等客户端模拟消息） */
+/** Construct userMessageAppended frame (used for client simulation messages such as background task completion) */
+
 export function userMessageAppended(params: {
   text: string
   messageId: string
@@ -210,8 +223,10 @@ export function userMessageAppended(params: {
           value: create(UserMessageAppendedUpdateSchema, {
             userMessage: create(UserMessageSchema, {
               text: params.text,
-              // richText 是 Lexical editor state JSON（optional）。
-              // 模拟消息不经过输入框，不设 richText，避免格式不匹配导致 parseEditorState 崩溃。
+              // richText is Lexical editor state JSON (optional).
+
+              // The simulated message does not pass through the input box and richText is not set to avoid parseEditorState crash due to format mismatch.
+
               messageId: params.messageId,
               mode: resolveAgentMode(params.mode),
               isSimulatedMsg: params.simulatedMsgReason !== undefined,
@@ -226,27 +241,32 @@ export function userMessageAppended(params: {
   })
 }
 
-/** 构造 summaryStarted 帧 */
+/** Construct summaryStarted frame */
+
 export function summaryStarted(): AgentServerMessage {
   return iu({ case: 'summaryStarted', value: {} })
 }
 
-/** 构造 summary 帧 */
+/** Construct summary frame */
+
 export function summary(text: string): AgentServerMessage {
   return iu({ case: 'summary', value: { summary: text } })
 }
 
-/** 构造 summaryCompleted 帧 */
+/** Construct summaryCompleted frame */
+
 export function summaryCompleted(hookMessage?: string): AgentServerMessage {
   return iu({ case: 'summaryCompleted', value: hookMessage ? { hookMessage } : {} })
 }
 
-/** 构造 stepCompleted 帧 */
+/** Construct stepCompleted frame */
+
 export function stepCompleted(stepId: string, durationMs: number): AgentServerMessage {
   return iu({ case: 'stepCompleted', value: { stepId, stepDurationMs: BigInt(durationMs) } })
 }
 
-/** 构造 turnEnded 帧 */
+/** Construct turnEnded frame */
+
 export function turnEnded(inputTokens: number, outputTokens: number, cacheRead?: number, cacheWrite?: number): AgentServerMessage {
   return iu({
     case: 'turnEnded',
@@ -260,9 +280,11 @@ export function turnEnded(inputTokens: number, outputTokens: number, cacheRead?:
 }
 
 /**
- * 构造 ToolCall protobuf 对象
+ * Construct the ToolCall protobuf object
+
  *
- * ToolCall 是 oneof "tool"，cases 包括:
+ * ToolCall is one of "tool", cases include:
+
  *   shellToolCall, globToolCall, grepToolCall, readToolCall, editToolCall,
  *   deleteToolCall, readLintsToolCall, mcpToolCall, webSearchToolCall,
  *   webFetchToolCall, taskToolCall, askQuestionToolCall, updateTodosToolCall, ...
@@ -281,17 +303,25 @@ function buildToolCall(toolType: string, data: Record<string, unknown> = {}) {
 }
 
 /**
- * 从 tool args 里提取需要提升到 *ToolCall message top-level 的字段。
+ * Extract the fields that need to be promoted to the *ToolCall message top-level from tool args.
+
  *
- * 3.0.16 proto 里部分 *ToolCall message 除了 `args` 嵌套外还有若干顶层字段。
- * 目前已知:
+ * In addition to `args` nesting, part of the *ToolCall message in 3.0.16 proto also has several top-level fields.
+
+ * Currently known:
+
  *  - ShellToolCall.description (field 3, optional string)
- *    — 与 ShellArgs.description (field 15) 同时存在, 官方客户端的 UI 层会优先
- *      读取 top-level description 作为 "workingVerb / loadingVerb 的 argument" 渲染,
- *      若 top-level 为空则 fallback 显示 "Command failed to generate".
- *      详见 analysis/checkpoint-revert-protocol.md 的 Round D 记录。
+ *    — Exists at the same time as ShellArgs.description (field 15), the UI layer of the official client will take priority
+
+ *      Read top-level description as "workingVerb / loadingVerb argument" rendering,
+
+ *      If top-level is empty, fallback displays "Command failed to generate".
+
+ *      See the Round D record in analysis/checkpoint-revert-protocol.md for details.
+
  *
- * 这里集中处理这种 "args.X → top-level.X" 的映射, 避免污染每个 tool 的 buildStartedArgs。
+ * Here we focus on processing this "args.X → top-level.X" mapping to avoid polluting the buildStartedArgs of each tool.
+
  */
 function buildToolCallValue(toolType: string, args: Record<string, unknown> | undefined, result?: unknown): Record<string, unknown> {
   const value: Record<string, unknown> = args !== undefined ? { args } : {}
@@ -302,7 +332,8 @@ function buildToolCallValue(toolType: string, args: Record<string, unknown> | un
   return value
 }
 
-/** 构造 partialToolCall 帧 (工具调用预告，参数未完成) */
+/** Construct partialToolCall frame (tool call preview, parameters are not completed) */
+
 export function partialToolCall(callId: string, toolType: string, modelCallId: string, args?: Record<string, unknown>): AgentServerMessage {
   const frame = create(AgentServerMessageSchema, {
     message: {
@@ -324,7 +355,8 @@ export function partialToolCall(callId: string, toolType: string, modelCallId: s
   return frame
 }
 
-/** 构造 toolCallStarted 帧 (参数完整，正式开始) */
+/** Construct toolCallStarted frame (complete parameters, officially started) */
+
 export function toolCallStarted(callId: string, toolType: string, args: Record<string, unknown>, modelCallId: string): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -343,7 +375,8 @@ export function toolCallStarted(callId: string, toolType: string, args: Record<s
   })
 }
 
-/** 构造 toolCallCompleted 帧 */
+/** Construct toolCallCompleted frame */
+
 export function toolCallCompleted(callId: string, toolType: string, args: Record<string, unknown>, result: unknown, modelCallId: string): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -362,7 +395,8 @@ export function toolCallCompleted(callId: string, toolType: string, args: Record
   })
 }
 
-/** 构造 toolCallDelta 帧 */
+/** Construct toolCallDelta frame */
+
 export function toolCallDelta(callId: string, deltaCase: string, deltaValue: Record<string, unknown>, modelCallId: string): AgentServerMessage {
   const deltaSchema = TOOL_CALL_DELTA_SCHEMAS[deltaCase]
   const resolvedValue = deltaSchema ? create(deltaSchema, deltaValue as any) : deltaValue
@@ -412,7 +446,8 @@ export function shellToolCallStderrDelta(callId: string, content: string, modelC
   }, modelCallId)
 }
 
-/** 构造 interactionQuery 帧 */
+/** Construct interactionQuery frame */
+
 export function interactionQuery(id: number, queryCase: string, queryValue: Record<string, unknown>): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -428,7 +463,8 @@ export function interactionQuery(id: number, queryCase: string, queryValue: Reco
   })
 }
 
-/** 构造 execServerMessage 帧 — 发送执行指令给 Client */
+/** Construct execServerMessage frame - send execution instructions to Client */
+
 export function execMessage(id: number, execId: string, argsType: string, args: Record<string, unknown>): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -445,7 +481,8 @@ export function execMessage(id: number, execId: string, argsType: string, args: 
   })
 }
 
-/** 构造 kvServerMessage.getBlobArgs 帧 — 向 Client 请求取回 blob */
+/** Construct the kvServerMessage.getBlobArgs frame — request the Client to retrieve the blob */
+
 export function kvGetBlob(id: number, blobId: Uint8Array): AgentServerMessage {
   return create(AgentServerMessageSchema, {
     message: {
@@ -462,19 +499,29 @@ export function kvGetBlob(id: number, blobId: Uint8Array): AgentServerMessage {
 }
 
 /**
- * 构造 kvServerMessage.setBlobArgs 帧 — 向 Client 发送 blob 存储。
+ * Constructs the kvServerMessage.setBlobArgs frame — sends blob storage to the Client.
+
  *
- * 对齐 official:
- * - system scaffold blob 使用 id=0 (proto scalar default，JSON 中通常省略)
- * - 首个 ordered blob 从 id=1 开始
+ * Alignment official:
+
+ * - system scaffold blob uses id=0 (proto scalar default, usually omitted in JSON)
+
+ * - The first ordered blob starts with id=1
+
  *
- * blobData 分两种场景:
- *   - JSON blob (encodeBlob): base64 文本 → TextEncoder.encode → 客户端按原样存储
- *   - Protobuf blob (encodeBinaryBlob): blobDataRaw 直接传 raw protobuf bytes，
- *     客户端存 raw bytes，fork 时 fromBinary 可直接解析
+ * blobData is divided into two scenarios:
+
+ *   - JSON blob (encodeBlob): base64 text → TextEncoder.encode → client stores as-is
+
+ *   - Protobuf blob (encodeBinaryBlob): blobDataRaw directly passes raw protobuf bytes,
+
+ *     The client stores raw bytes, which can be directly parsed by fromBinary during fork.
+
  *
- * blobId 始终存的是 base64 文本的 UTF-8 字节（sha256 hash 的 base64 表示），
- * 与 checkpoint.turns / turn 内部引用保持一致。
+ * blobId always stores UTF-8 bytes of base64 text (base64 representation of sha256 hash),
+
+ * Consistent with checkpoint.turns / turn internal references.
+
  */
 export function kvMessage(id: number | undefined, blobId: string, blobData: string, blobDataRaw?: Uint8Array): AgentServerMessage {
   return create(AgentServerMessageSchema, {
@@ -495,23 +542,37 @@ export function kvMessage(id: number | undefined, blobId: string, blobData: stri
 }
 
 /**
- * 构造 conversationCheckpointUpdate 帧
+ * Construct conversationCheckpointUpdate frame
+
  *
- * pendingToolCalls 存储当前轮次的 assistant 完整消息（含 reasoning + text），
- * Client 用其中的 "type":"reasoning" 块来渲染可展开的 thinking 内容。
- * 格式: [JSON.stringify({ id, role: "assistant", content: [{type:"reasoning",text:...},{type:"text",text:...}] })]
+ * pendingToolCalls stores the current round of assistant complete messages (including reasoning + text),
+
+ * The Client uses the "type":"reasoning" block to render expandable thinking content.
+
+ * Format: [JSON.stringify({ id, role: "assistant", content: [{type:"reasoning",text:...},{type:"text",text:...}] })]
+
  *
- * 字段对齐 (详见 analysis/checkpoint-revert-protocol.md):
- *  - turns                  : ConversationTurnStructure blob IDs（客户端 hydrate / restore 主路径）
- *  - readPaths              : 空占位 []，未跟踪 Read 工具访问文件 (P5)
+ * Field alignment (see analysis/checkpoint-revert-protocol.md for details):
+
+ *  - turns : ConversationTurnStructure blob IDs (client hydrate / restore main path)
+
+ *  - readPaths: empty placeholder [], file access by Read tool is not tracked (P5)
+
  *  - mode                   : AGENT_MODE_* enum
- *  - previousWorkspaceUris  : 由 env.workspacePaths 合成的 file://-prefixed 兼容字符串，不是真实 workspace URI
- *  - agentType              : 固定 "ide" (对标官方实测样本, Cursor 客户端永远是 IDE agent)
- *  - trackedGitRepoBranches : 从 parsed.gitRepos 映射为 {repoPath, branchName}[]
- *  - activeBranchName       : 第一个 git repo 的 branch (官方样本表明仅取主 branch)
- *  - plans                  : map, 空占位, Plan Mode 未实现
- *  - pendingToolCalls[i].providerOptions.cursor.modelName : 对齐官方,
- *    Client 根据 modelName 判断 signature 格式 (OpenAI JSON vs Anthropic base64)
+ *  - previousWorkspaceUris: file://-prefixed compatible string synthesized from env.workspacePaths, not a real workspace URI
+
+ *  - agentType: fixed "ide" (based on official measured samples, the Cursor client is always an IDE agent)
+
+ *  - trackedGitRepoBranches: mapped from parsed.gitRepos to {repoPath, branchName}[]
+
+ *  - activeBranchName: the branch of the first git repo (the official sample shows that only the main branch is taken)
+
+ *  - plans: map, empty placeholder, Plan Mode is not implemented
+
+ *  - pendingToolCalls[i].providerOptions.cursor.modelName: Align official,
+
+ *    Client determines signature format based on modelName (OpenAI JSON vs Anthropic base64)
+
  */
 export function checkpoint(
   blobIds: string[],
@@ -524,13 +585,17 @@ export function checkpoint(
     summaryArchiveIds?: string[]
     workspaceUris?: string[]
     readPaths?: string[]
-    /** reasoning/text block 上的 providerOptions.cursor.modelName — 留空则不输出 providerOptions */
+    /** providerOptions.cursor.modelName on reasoning/text block — leave blank to not output providerOptions */
+
     modelName?: string
-    /** 从 parsed.gitRepos 提取的 git 仓库列表, 对应 Cursor Client 的 trackedGitRepoBranches */
+    /** The git repository list extracted from parsed.gitRepos, corresponding to trackedGitRepoBranches of Cursor Client */
+
     gitRepos?: Array<{ path: string, branchName: string }>
-    /** 固定 "ide", 对标官方行为. 允许覆盖但一般无需. */
+    /** Fixed "ide", benchmarking official behavior. Overriding is allowed but generally not required. */
+
     agentType?: string
-    /** Context Window breakdown 分类 token 明细 */
+    /** Context Window breakdown classification token details */
+
     breakdownCategories?: Array<{ id: string, label: string, estimatedTokens: number }>
   },
 ): AgentServerMessage {
@@ -570,15 +635,18 @@ export function checkpoint(
     }
   }
 
-  // mode 字符串 → AgentMode enum
+  // mode string → AgentMode enum
+
   const agentMode = resolveAgentMode(mode)
 
-  // 构造 trackedGitRepoBranches (proto: repeated TrackedGitRepo)
+  // Construct trackedGitRepoBranches (proto: repeated TrackedGitRepo)
+
   const trackedGitRepoBranches = (extras?.gitRepos ?? []).map(r => create(TrackedGitRepoSchema, {
     repoPath: r.path,
     branchName: r.branchName,
   }))
-  // activeBranchName: 取第一个 git repo 的 branch, 官方行为是仅有一个主 branch
+  // activeBranchName: Take the branch of the first git repo. The official behavior is that there is only one main branch.
+
   const activeBranchName = extras?.gitRepos?.[0]?.branchName
 
   const displayMaxTokens = normalizeContextWindowMaxTokens(maxTokens)
@@ -622,19 +690,26 @@ export function checkpoint(
             : {}),
         } as any,
         summaryArchives: (extras?.summaryArchiveIds ?? []).map(id => encoder.encode(id)),
-        // 以下字段官方 checkpoint 必须携带, 否则 Cursor 客户端不回传 conversationState
+        // The official checkpoint of the following fields must be carried, otherwise the Cursor client will not return conversationState
+
         mode: agentMode,
         previousWorkspaceUris: extras?.workspaceUris ?? [],
-        // readPaths: 客户端根据此字段做 "同文件不重复 Read" 优化, 目前空占位
+        // readPaths: The client performs "no duplicate read of the same file" optimization based on this field, currently empty.
+
         readPaths: extras?.readPaths ?? [],
-        // Round B+ (proto 3.0.16 新增字段)
-        // agentType 固定 "ide" 对齐官方实测. Cursor Client 自身是 IDE agent.
+        // Round B+ (new field in proto 3.0.16)
+
+        // The agentType is fixed to "ide" to align with the official actual measurement. Cursor Client itself is an IDE agent.
+
         agentType: extras?.agentType ?? 'ide',
-        // 从 parsed.gitRepos 映射而来, 空数组表示非 git workspace
+        // Mapping from parsed.gitRepos, an empty array represents non-git workspace
+
         trackedGitRepoBranches,
-        // 第一个 repo 的 branch (官方行为). 无 git 时为 undefined 则不输出.
+        // The branch of the first repo (official behavior). If there is no git, it is undefined and will not be output.
+
         activeBranchName,
-        // plans: map, 当前未实现 Plan Mode, 空占位
+        // plans: map, Plan Mode is not currently implemented, empty placeholder
+
         plans: {},
       }),
     },
@@ -642,7 +717,8 @@ export function checkpoint(
 }
 
 function resolveAgentMode(mode: string): AgentMode {
-  // 客户端传 "AGENT_MODE_AGENT" 格式, 也兼容内部用的小写 "agent"
+  // The client passes the "AGENT_MODE_AGENT" format, which is also compatible with the internally used lowercase "agent"
+
   const normalized = mode.replace('AGENT_MODE_', '').toLowerCase()
   switch (normalized) {
     case 'agent': return AgentMode.AGENT
@@ -655,7 +731,8 @@ function resolveAgentMode(mode: string): AgentMode {
 }
 
 /**
- * 将 LLM streaming events 翻译为 Cursor AgentServerMessage 帧序列
+ * Translate LLM streaming events into a sequence of Cursor AgentServerMessage frames
+
  */
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
@@ -691,8 +768,10 @@ export async function* translateStream(
       ])
 
       if (raced.kind === 'heartbeat') {
-        // 空窗期 idle hint: 有内容产出后长时间无新事件 → 注入信号让客户端转到 "Generating response"
-        // 客户端状态机: streaming_text → (thinkingCompleted) → waiting_server_next → (heartbeat) → inference
+        // Idle window period idle hint: There is no new event for a long time after the content is generated → Inject a signal to let the client go to "Generating response"
+
+        // Client state machine: streaming_text → (thinkingCompleted) → waiting_server_next → (heartbeat) → inference
+
         if (!idleHintSent && textChars > 0 && Date.now() - lastContentTime >= IDLE_HINT_AFTER_MS) {
           idleHintSent = true
           yield thinkingCompleted(0)
@@ -713,7 +792,8 @@ export async function* translateStream(
     const event = nextResult.value
     eventCount++
 
-    // LLM 事件逐帧详情, 用 debug 级别 (用户可在 Output 面板切 Debug 看细节)
+    // LLM event frame-by-frame details, using debug level (users can switch to Debug in the Output panel to view details)
+
     streamLogger.debug({
       type: event.type,
       n: eventCount,
@@ -745,7 +825,8 @@ export async function* translateStream(
 
       case 'thinking_done':
         if (isThinking) {
-          // Cursor UI: durationMs < 500 显示 "Thought briefly"，>= 500 显示 "Thought for Xs"
+          // Cursor UI: durationMs < 500 displays "Thought briefly", >= 500 displays "Thought for Xs"
+
           yield thinkingCompleted(Date.now() - thinkingStartTime)
           isThinking = false
         }
@@ -765,8 +846,10 @@ export async function* translateStream(
         idleHintSent = false
         const defaultModelCallId = `model-${stepId}`
         const modelCallId = resolveToolModelCallId?.(event, defaultModelCallId) ?? defaultModelCallId
-        // null = 类型此刻不可判定 (CallDynamicTool),跳过预告帧,
-        // 由 toolCallStarted 一次给出准确类型 —— 见 mapPartialToolName 注释。
+        // null = type is currently undecidable (CallDynamicTool), skip preview frame,
+
+        // The exact type is given once by toolCallStarted - see the mapPartialToolName annotation.
+
         const partialType = mapPartialToolName(event.name)
         if (partialType) {
           streamLogger.debug({ callId: event.id, toolType: partialType, mcid: modelCallId }, '[EDIT_T] 0.partialToolCall{empty}')
@@ -781,22 +864,27 @@ export async function* translateStream(
       }
 
       case 'tool_use_delta':
-        // 参数 token 流式传输
+        // Parameter token streaming
+
         tokenCount++
         if (tokenCount % 3 === 0)
           yield tokenDelta(3)
         break
 
       case 'tool_use_done':
-        // tool_use block 完成，参数已完整
-        // 实际 toolCallStarted + exec 由 AgentService 处理
+        // tool_use block completed, parameters are complete
+
+        // Actual toolCallStarted + exec is handled by AgentService
+
         break
 
       case 'done': {
         yield stepCompleted(stepId, Date.now() - startTime)
 
-        // tool_use 时不发 turnEnded — 后续还有 tool call loop
-        // 只有 end_turn 时才发 turnEnded 表示本轮完成
+        // TurnEnded is not issued when tool_use — there will be a tool call loop later
+
+        // TurnEnded is sent only when end_turn is used to indicate the completion of this round.
+
         if (event.stopReason !== 'tool_use') {
           yield turnEnded(
             event.usage.inputTokens,
@@ -806,7 +894,8 @@ export async function* translateStream(
           )
         }
 
-        // 终端汇总
+        // Terminal summary
+
         const dur = Date.now() - startTime
         logger.info({
           events: eventCount,

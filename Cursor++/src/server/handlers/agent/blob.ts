@@ -1,11 +1,14 @@
 /**
- * KV Blob Store 处理
+ * KV Blob Store Processing
+
  *
- * Agent 协议使用 KV Blob Store 传输大块数据:
+ * The Agent protocol uses KV Blob Store to transfer large blocks of data:
+
  *   - Server → Client: kvServerMessage.setBlobArgs { blobId, blobData }
  *   - Client → Server: kvClientMessage.setBlobResult { id? }
  *
- * blobData 是 base64 编码的 JSON，解码后为标准 LLM 消息格式:
+ * blobData is base64 encoded JSON, decoded into the standard LLM message format:
+
  *   { "role": "system", "content": "..." }
  *   { "role": "user", "content": "..." }
  *   { "role": "assistant", "content": [...] }
@@ -17,26 +20,31 @@ function finalizeBlobData(blobData: string): { blobId: string; blobData: string 
     return { blobId, blobData };
 }
 
-/** 将 JSON 对象编码为 blob (base64) 并计算 blobId (sha256) */
+/** Encode JSON object to blob (base64) and calculate blobId (sha256) */
+
 export function encodeBlob(data: unknown): { blobId: string; blobData: string } {
     const json = JSON.stringify(data);
     return finalizeBlobData(Buffer.from(json).toString('base64'));
 }
 
-/** 将 protobuf / binary 数据编码为 blob (base64) 并计算 blobId (sha256)。
- *  blobDataRaw 保留原始 bytes，供 kvMessage 直接发给客户端（fork 时客户端 fromBinary 需要 raw protobuf）。 */
+/** Encode protobuf/binary data to blob (base64) and calculate blobId (sha256).
+
+ *  blobDataRaw retains the original bytes for kvMessage to be sent directly to the client (the client needs raw protobuf fromBinary when fork). */
+
 export function encodeBinaryBlob(bytes: Uint8Array): { blobId: string; blobData: string; blobDataRaw: Uint8Array } {
     const { blobId, blobData } = finalizeBlobData(Buffer.from(bytes).toString('base64'));
     return { blobId, blobData, blobDataRaw: bytes };
 }
 
-/** 解码 blob base64 → JSON */
+/** Decode blob base64 → JSON */
+
 export function decodeBlob(blobData: string): unknown {
     const json = Buffer.from(blobData, 'base64').toString('utf-8');
     return JSON.parse(json);
 }
 
-/** 构造 system prompt blob */
+/** Construct system prompt blob */
+
 export function buildSystemPromptBlob(modelId: string): { blobId: string; blobData: string } {
     return encodeBlob({
         role: 'system',
@@ -44,7 +52,8 @@ export function buildSystemPromptBlob(modelId: string): { blobId: string; blobDa
     });
 }
 
-/** 构造 user message blob */
+/** Construct user message blob */
+
 export function buildUserMessageBlob(
     text: string,
     env?: { osVersion?: string; shell?: string; workspacePaths?: string[] },

@@ -1,8 +1,11 @@
 /**
- * routes.json 加载 + 路径解析
+ * routes.json loading + path resolution
+
  *
- * 默认值定义在 ./defaults.js (与 extension server 共享)。
- * 本模块仅做读取与释放,server 端有完整的单项原子写入实现。
+ * Defaults are defined in ./defaults.js (shared with the extension server).
+
+ * This module only does reading and releasing, and the server side has a complete single-item atomic write implementation.
+
  */
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
@@ -13,8 +16,10 @@ export const CCURSOR_DIR = join(homedir(), CCURSOR_DIR_NAME);
 export const ROUTES_PATH = join(CCURSOR_DIR, ROUTES_FILE_NAME);
 
 /**
- * 加载 routes.json — 不存在或损坏时返回内置默认值。
- * 不在此处自动写入文件;首次释放由 install 流程统一处理。
+ * Loading routes.json — returns built-in defaults if not present or corrupted.
+
+ * Files are not automatically written here; the first release is handled uniformly by the install process.
+
  */
 export function loadRoutes() {
   if (!existsSync(ROUTES_PATH)) return cloneDefaults();

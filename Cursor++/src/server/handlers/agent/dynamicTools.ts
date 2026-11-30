@@ -1,20 +1,28 @@
 /**
- * Dynamic Tools — GetDynamicTools 结果渲染
+ * Dynamic Tools — GetDynamicTools results rendering
+
  *
- * 基础形状来自 Cursor 3.15.6 实测,并跟进 3.17.8 的状态/error 与大结果
- * outputFilePath 行为:
+ * The basic shape comes from the actual measurement of Cursor 3.15.6, and follows the status/error and big results of 3.17.8
+
+ * outputFilePath behavior:
+
  *
  *   {"namespace":"x","toolName":"y"} → {mode:"single_tool", namespace, namespaceStatus, tool}
  *   {"namespace":"x"}                → {mode:"namespace",   namespace, namespaceStatus, tools[]}
  *   {"pattern":"re"}                 → {mode:"search",      pattern, matches[]}
  *   {}                               → {mode:"catalog",     namespaces[]}
  *
- * 两条关键差异 (照抄,勿"优化"):
- *   - inputSchema 只在 single_tool / namespace 出现;search / catalog 只给
- *     tool + description。对应 prompt 里 "namespace and single-tool lookups
+ * Two key differences (copy, don't "optimize"):
+
+ *   - inputSchema only appears in single_tool/namespace; search/catalog only appears in
+
+ *     tool + description. Corresponds to "namespace and single-tool lookups in prompt
+
  *     always return the complete description"。
- *   - search / catalog 的 description 超过 200 字符时截断为
- *     slice(0,185) + "... [truncated]",总长恰好 200。
+ *   - When the description of search/catalog exceeds 200 characters, it will be truncated to
+
+ *     slice(0,185) + "... [truncated]", the total length is exactly 200.
+
  */
 import { randomUUID } from 'node:crypto';
 import { posix, win32 } from 'node:path';
@@ -22,17 +30,21 @@ import type { McpStateServerInfo, McpStateToolDefinition } from './mcpState';
 import type { LLMTool } from '../llm/types';
 import { findToolByAlias } from './toolRegistry';
 
-/** 截断后缀 — 实测原文,长度 15 */
+/** Truncated suffix — measured original text, length 15 */
+
 const TRUNCATION_SUFFIX = '... [truncated]';
-/** 3.17.8: 超过 200 字符才截断;保留 185 + 15 字符后缀。 */
+/** 3.17.8: Truncate if it exceeds 200 characters; retain 185 + 15 character suffix. */
+
 const DESCRIPTION_LIMIT = 200;
 const TRUNCATION_BODY_LIMIT = DESCRIPTION_LIMIT - TRUNCATION_SUFFIX.length;
-/** 3.17.8 agent-exec 的 GetDynamicTools 大结果溢写阈值。 */
+/** 3.17.8 Agent-exec's GetDynamicTools large result overflow threshold. */
+
 export const DYNAMIC_TOOLS_SPILL_THRESHOLD_BYTES = 12_000;
 export const CURSOR_DYNAMIC_NAMESPACE = 'cursor';
 export const CURSOR_DYNAMIC_NAMESPACE_DESCRIPTION = "Native Cursor tools for this session. These are highly recommended and useful tools that you should use when the right situation arises. Don't be afraid to look at one if it seems relevant, even if you don't end up using it. You MUST read the tool schemas before calling them.";
 
-/** 对齐 dynamicToolProfile=final 的核心静态保护集合（按本项目 canonicalName 映射）。 */
+/** Align the core static protection collection of dynamicToolProfile=final (mapped by this project's canonicalName). */
+
 const FINAL_PROFILE_STATIC_TOOLS = new Set([
     'AskQuestion',
     'ApplyPatch',
@@ -44,7 +56,8 @@ const FINAL_PROFILE_STATIC_TOOLS = new Set([
     'Shell',
     'Write',
     'updateCurrentStep',
-    // discovery/invocation meta tools 永远静态，防止形成递归发现。
+    // Discovery/invocation meta tools are always static to prevent recursive discovery.
+
     'GetDynamicTools',
     'CallDynamicTool',
     // MCP resource discovery itself must remain directly callable. Official
@@ -171,8 +184,10 @@ export function toCursorDynamicNamespace(tools: CursorDynamicToolDefinition[]): 
 }
 
 /**
- * search / catalog 模式的 description 裁剪。
- * 未超限时原样返回(不追加后缀)。
+ * description clipping for search/catalog schema.
+
+ * If the limit is not exceeded, it will be returned as is (no suffix added).
+
  */
 export function shortenDescription(description: string): string {
     if (description.length <= DESCRIPTION_LIMIT)
@@ -181,11 +196,15 @@ export function shortenDescription(description: string): string {
 }
 
 /**
- * 服务端自动追加的认证工具。
+ * Authentication tools automatically added to the server.
+
  *
- * 实测: requestContext.supports_mcp_auth = true 时,每个 MCP namespace 的
- * tools 末尾都会多出这一项 —— 它**不在**客户端下发的 descriptor 里,
- * 由服务端凭空补上。
+ * Actual measurement: When requestContext.supports_mcp_auth = true, each MCP namespace
+
+ * There will always be this extra item at the end of tools - it is not in the descriptor issued by the client.
+
+ * It is filled in out of thin air by the server.
+
  */
 export const MCP_AUTH_TOOL = {
     tool: 'mcp_auth',
@@ -194,13 +213,15 @@ export const MCP_AUTH_TOOL = {
 } as const;
 
 export interface DynamicToolsQuery {
-    /** LLM 侧参数名是 namespace,proto 侧字段名是 server */
+    /** LLM side parameter name is namespace, proto side field name is server */
+
     namespace?: string;
     toolName?: string;
     pattern?: string;
 }
 
-/** 同时接受 3.17 dynamic profile 与旧 meta-MCP profile 的参数名。 */
+/** Accepts parameter names of both 3.17 dynamic profile and old meta-MCP profile. */
+
 export function parseDynamicToolsQuery(input: Record<string, unknown>): DynamicToolsQuery {
     const namespace = typeof input.namespace === 'string' && input.namespace
         ? input.namespace
@@ -235,15 +256,18 @@ export function validateDynamicToolsQuery(query: DynamicToolsQuery): string | un
     }
 }
 
-/** 一个可被 discovery 的 namespace */
+/** A namespace that can be discovered */
+
 export interface DynamicNamespace {
     name: string;
     source: 'mcp' | 'cursor';
-    /** MCP namespace 状态;3.17.8 客户端常回 connected,模型侧应看到 ready。 */
+    /** MCP namespace status; 3.17.8 The client always returns connected, and the model side should see ready. */
+
     status?: string;
     /** McpStateServer.error_message (3.17.8 field 8)。 */
     error?: string;
-    /** namespace 使用说明/描述;MCP 与 cursor namespace 均可携带。 */
+    /** namespace usage instructions/description; both MCP and cursor namespace can be carried. */
+
     description?: string;
     tools: Array<{ tool: string; description: string; inputSchema: Record<string, unknown> }>;
 }
@@ -253,7 +277,8 @@ export function normalizeDynamicNamespaceStatus(status: string | undefined): str
     return !normalized || normalized === 'connected' ? 'ready' : normalized;
 }
 
-/** 把 mcpState 拉回的 server 转成 namespace;supportsMcpAuth 时补 mcp_auth */
+/** Convert the server pulled back by mcpState into namespace; and add mcp_auth when supportsMcpAuth */
+
 export function toDynamicNamespace(
     server: McpStateServerInfo,
     supportsMcpAuth: boolean,
@@ -279,19 +304,23 @@ export function toDynamicNamespace(
     };
 }
 
-/** 供 namespace / single_tool 使用的完整工具形状 */
+/** Full tool shape for use by namespace/single_tool */
+
 function fullTool(t: DynamicNamespace['tools'][number]) {
     return { tool: t.tool, description: t.description, inputSchema: t.inputSchema };
 }
 
-/** 供 search / catalog 使用的精简工具形状 —— 无 inputSchema,description 截断 */
+/** Compact tool shape for search / catalog use - no inputSchema, description truncation */
+
 function slimTool(t: DynamicNamespace['tools'][number]) {
     return { tool: t.tool, description: shortenDescription(t.description) };
 }
 
 /**
- * namespace 元信息 —— MCP 带 namespaceStatus/error,两类 namespace 都可带
- * namespaceDescription (3.17.8 用 server instructions 生成)。
+ * Namespace meta information - MCP comes with namespaceStatus/error, both types of namespaces can be brought with it
+
+ * namespaceDescription (generated with server instructions in 3.17.8).
+
  */
 function namespaceMeta(
     ns: DynamicNamespace,
@@ -310,9 +339,11 @@ function namespaceMeta(
 }
 
 /**
- * 渲染 GetDynamicTools 的返回体。
+ * Render the return body of GetDynamicTools.
+
  *
- * @param namespaces 本次查询范围内、已取回完整 schema 的 namespace
+ * @param namespaces The namespace within the scope of this query that has retrieved the complete schema
+
  */
 export function renderDynamicToolsResult(
     query: DynamicToolsQuery,
@@ -320,14 +351,16 @@ export function renderDynamicToolsResult(
 ): Record<string, unknown> {
     const { namespace, toolName, pattern } = query;
 
-    // 模式 3/4: pattern 搜索 (无 namespace 限定则跨全部 namespace)
+    // Pattern 3/4: pattern search (without namespace limitation, spans all namespaces)
+
     if (pattern !== undefined && pattern !== '') {
         let regex: RegExp;
         try {
             regex = new RegExp(pattern, 'i');
         }
         catch {
-            // 非法正则退化为字面量子串匹配,不让 LLM 因写错正则而卡死
+            // Illegal regular rules degenerate into literal quantum string matching, preventing LLM from getting stuck due to wrongly written regular rules.
+
             const literal = pattern.toLowerCase();
             regex = { test: (s: string) => s.toLowerCase().includes(literal) } as RegExp;
         }
@@ -339,8 +372,10 @@ export function renderDynamicToolsResult(
             const namespaceMatches = regex.test(ns.name);
             const status = normalizeDynamicNamespaceStatus(ns.status);
             if (namespaceMatches) {
-                // 3.17.8 会先返回一条 namespace 自身的 match,因此没有工具的
-                // needsAuth/error namespace 也能被发现。
+                // 3.17.8 will first return a match of the namespace itself, so there is no tool
+
+                // needsAuth/error namespace can also be discovered.
+
                 matches.push({
                     namespace: ns.name,
                     ...(ns.description ? { description: shortenDescription(ns.description) } : {}),
@@ -353,8 +388,10 @@ export function renderDynamicToolsResult(
                 });
             }
             for (const t of [...ns.tools].sort((a, b) => a.tool.localeCompare(b.tool))) {
-                // 正常 ready tool match 不重复附状态;异常 namespace 才携带状态。
-                // 当 namespace 名本身命中时,状态已在上方 namespace-only entry 中。
+                // Normal ready tool match does not repeatedly attach the status; abnormal namespace only carries the status.
+
+                // When the namespace name itself hits, the status is already in the namespace-only entry above.
+
                 if (regex.test(t.tool) || namespaceMatches) {
                     matches.push({
                         namespace: ns.name,
@@ -383,7 +420,8 @@ export function renderDynamicToolsResult(
             };
         }
 
-        // 模式 2: 单工具
+        // Mode 2: Single Tool
+
         if (toolName) {
             const t = ns.tools.find(x => x.tool === toolName);
             if (!t) {
@@ -397,7 +435,8 @@ export function renderDynamicToolsResult(
             return { mode: 'single_tool', namespace, ...namespaceMeta(ns), tool: fullTool(t) };
         }
 
-        // 模式 1: 整个 namespace
+        // Mode 1: Entire namespace
+
         return {
             mode: 'namespace',
             namespace,
@@ -406,7 +445,8 @@ export function renderDynamicToolsResult(
         };
     }
 
-    // 模式 5: 无参数 → 全量 catalog (精简)
+    // Mode 5: No parameters → full catalog (simplified)
+
     return {
         mode: 'catalog',
         namespaces: [...namespaces]
@@ -419,7 +459,8 @@ export function renderDynamicToolsResult(
     };
 }
 
-/** 溢写计划: 由客户端 agent-exec 执行 writeArgs 写入工作区所在机器 */
+/** Overflow plan: The client agent-exec executes writeArgs to write to the machine where the workspace is located */
+
 export interface DynamicToolsSpill {
     path: string;
     fileText: string;
@@ -427,27 +468,39 @@ export interface DynamicToolsSpill {
 }
 
 export interface SerializedDynamicToolsResult {
-    /** 内联结果 (未溢写, 或溢写失败时的降级内容) */
+    /** Inline results (no overflow, or degraded content when overflow fails) */
+
     content: string;
     payloadBytes: number;
     spill?: DynamicToolsSpill;
 }
 
 /**
- * 序列化 discovery 结果,并对齐 3.17.8 的大结果溢写行为。
+ * Serialize discovery results and align with 3.17.8's large result overflow behavior.
+
  *
- * 官方 (agent-exec 3.27.22 qQ → bI): 超过 12000 字节且有 projectDir 时,在 agent-exec 进程内调用 write 执行器
- * 写入 {projectDir}/agent-tools/{uuid}.txt, 路径用 agent-exec 自身 process.platform 选 win32/posix join;
- * 写失败 (permissionDenied / noSpace / error / rejected) 降级为内联。
+ * Official (agent-exec 3.27.22 qQ → bI): When the size exceeds 12000 bytes and there is a projectDir, the write executor is called in the agent-exec process
+
+ * Write {projectDir}/agent-tools/{uuid}.txt, use agent-exec itself as the path process.platform and select win32/posix join;
+
+ * Write failure (permissionDenied / noSpace / error / rejected) downgrades to inline.
+
  *
- * BYOK server 只运行在本机, 不能自己写盘 —— 远端窗口 (Remote-SSH / WSL) 里本机写出的路径对模型和
- * agent-exec 都不存在 (WSL 下还会被拼成 Windows 路径, Issue #5 同症状)。这里只给出写盘计划,
- * 由 toolRuntime 经 exec writeArgs 交给客户端 (与官方同一个底层 write 执行器) 执行,
- * 成功后用 renderSpilledDynamicToolsResult 生成指向文件的结果; 失败保持内联 content。
+ * BYOK server only runs on the local machine and cannot write disks by itself - the path written by the local machine in the remote window (Remote-SSH / WSL) is very important for the model and
+
+ * Agent-exec does not exist (it will also be spelled as Windows path under WSL, Issue #5 has the same symptom). Only the disk writing plan is given here.
+
+ * It is handed over to the client (the same underlying write executor as the official one) via toolRuntime via exec writeArgs for execution.
+
+ * After success, use renderSilledDynamicToolsResult to generate results pointing to the file; upon failure, keep the inline content.
+
  *
- * projectDir 缺失时保持内联 (官方同样只在有 projectDir 时溢写)。
- * 路径风格取工作区所在机器: requestContext env.osVersion 由 agent-exec 生成为
- * `${os.platform()} ${os.release()}`, 首段即官方用到的 process.platform; 缺失时按 projectDir 形态推断。
+ * Keep inline when projectDir is missing (officially, it only overwrites when projectDir is present).
+
+ * The path style takes the machine where the workspace is located: requestContext env.osVersion is generated by agent-exec as
+
+ * `${os.platform()} ${os.release()}`, the first paragraph is the officially used process.platform; when missing, it is inferred according to the projectDir shape.
+
  */
 export function serializeDynamicToolsResult(
     result: Record<string, unknown>,
@@ -475,7 +528,8 @@ export function serializeDynamicToolsResult(
     };
 }
 
-/** 溢写成功后的结果内容 —— filePath 用客户端回报的实际写入路径 */
+/** Result content after successful overflow - filePath uses the actual writing path reported by the client */
+
 export function renderSpilledDynamicToolsResult(
     serialized: Pick<SerializedDynamicToolsResult, 'payloadBytes'> & { spill: DynamicToolsSpill },
     filePath: string,
@@ -491,13 +545,18 @@ export function renderSpilledDynamicToolsResult(
 }
 
 /**
- * 生成 preamble 里的 <dynamic_tools> 段。
+ * Generate the <dynamic_tools> section in the preamble.
+
  *
- * 正文逐字来自官方实测 (analysis/mcp-dynamic-tools.md §3)。namespace 列表
- * 由 mcpDescriptors 生成 —— name 必须用 serverIdentifier 而非 serverName。
+ * The text comes verbatim from official actual measurements (analysis/mcp-dynamic-tools.md §3). namespace list
+
+ * Generated by mcpDescriptors - name must use serverIdentifier instead of serverName.
+
  *
- * MCP 与保留的 cursor namespace 共用同一目录；cursor 项由 final profile
- * 中隐藏的原生工具生成，调用时仍回到原审批与执行链路。
+ * MCP shares the same directory as the reserved cursor namespace; cursor entries are represented by the final profile
+
+ * The native tool hidden in is generated, and when called, it still returns to the original approval and execution link.
+
  */
 export interface DynamicToolCatalogEntry {
     serverIdentifier: string;

@@ -1,31 +1,50 @@
 /**
- * Agent Host 拓扑守卫 (Cursor 3.13+, renderer: desktop + glass).
+ * Agent Host topology guard (Cursor 3.13+, renderer: desktop + glass).
+
  *
- * Cursor 在窗口启动时决定一次 agent 拓扑 (CursorAgentHostEnablementService):
- *   this._agentHostEnabled = (cursor_agent_host gate || 私有推理 || 本地 token) && 远端工作区策略
- *   - true  → extension-host 实现: 由 cursor-agent-host 扩展执行 turn
- *   - false → legacy 实现: 经本地 cursor-always-local 发出 RunSSE (Cursor++ 可拦截)
- * 开关与 cursor-agent-host 扩展同在 3.13.25 引入; gate 内置默认 false, 由服务端 Statsig 灰度开启 (3.23 前后)。
+ * Cursor determines the agent topology once when the window starts (CursorAgentHostEnablementService):
+
+ *   this._agentHostEnabled = (cursor_agent_host gate || private inference || local token) && remote workspace policy
+
+ *   - true → extension-host implementation: executed by cursor-agent-host extension turn
+
+ *   - false → legacy implementation: emit RunSSE via local cursor-always-local (Cursor++ can intercept)
+
+ * The switch was introduced in 3.13.25 with the cursor-agent-host extension; the built-in gate defaults to false, and is enabled by the server-side Statsig in grayscale (before and after 3.23).
+
  *
- * 远端工作区 (Remote-SSH / WSL / Dev Container) 的问题 (PR #33):
- *   cursor-agent-host 未声明 extensionKind → 默认 workspace → 在远端扩展宿主运行。
- *   installer 只能修补本地 app, 远端 ~/.cursor-server 里的 agent host 不经任何 BYOK 路由,
- *   且远端的 127.0.0.1 也不是本机 BYOK server —— BYOK 模型名被直发官方, 返回
- *   ERROR_BAD_MODEL_NAME。拓扑为 false 时 Cursor 直接不启动 cursor-agent-host 扩展
- *   (扩展过滤器 cursorAgentHostEnabled), turn 回到本地 legacy 链路。
+ * Issues with remote workspaces (Remote-SSH / WSL / Dev Container) (PR #33):
+
+ *   cursor-agent-host is not declared extensionKind → default workspace → runs on the remote extension host.
+
+ *   The installer can only patch the local app. The agent host in the remote ~/.cursor-server does not go through any BYOK routing.
+
+ *   And the remote 127.0.0.1 is not the local BYOK server - the BYOK model name is directly sent to the official, and returned
+
+ *   ERROR_BAD_MODEL_NAME. When the topology is false, Cursor does not start the cursor-agent-host extension directly.
+
+ *   (extended filter cursorAgentHostEnabled), turn back to local legacy link.
+
  *
- * 改写: 把赋值右侧交给 hook payload 的 __byokAgentHostTopology 决定 (见 patch-inject.js),
- * 仅「远端窗口 + BYOK 开」时返回 false; 本地窗口与 BYOK 关闭时原值不变。
+ * Rewrite: Leave the right side of the assignment to the hook payload's __byokAgentHostTopology decision (see patch-inject.js),
+
+ * Returns false only when "remote window + BYOK is open"; the original value remains unchanged when the local window and BYOK are closed.
+
  *
  *   this._agentHostEnabled=RHS
  *   ⇒ this._agentHostEnabled=(globalThis.__byokAgentHostTopology?globalThis.__byokAgentHostTopology(RHS):RHS)
  *
- * Cursor 紧随其后的日志 "effective agent-host topology is …" 读取的是改写后的最终值,
- * renderer.log 如实反映守卫的决定。
+ * The log following the Cursor "effective agent-host topology is..." reads the final value after rewriting,
+
+ * renderer.log faithfully reflects the guard's decisions.
+
  *
- * 定位手法来自 PR #33 (rainoffallingstar): 唯一赋值点 + acorn.parseExpressionAt 精确框出 RHS
- * (`this.X=RHS,t.info(...)` 会被解析为 SequenceExpression, 取首项才不会吞掉后续日志调用)。
- * 不做整文件 parse (workbench 40MB+, 单次 10s 以上), 改写后对替换区域局部重新解析校验。
+ * The positioning method comes from PR #33 (rainoffallingstar): unique assignment point + acorn.parseExpressionAt to accurately frame the RHS
+
+ * (`this.
+
+ * Instead of parsing the entire file (workbench 40MB+, more than 10s per session), the replacement area is partially re-parsed and verified after rewriting.
+
  */
 import * as acorn from 'acorn';
 
@@ -50,7 +69,8 @@ function parseExpressionAt(source, offset, label, preserveParens = false) {
   }
 }
 
-/** 该 bundle 是否带拓扑开关 (pre-3.13 无; 3.31+ 使用 _topologyEnabled) */
+/** Whether this bundle has a topology switch (pre-3.13 none; 3.31+ uses _topologyEnabled) */
+
 export function hasAgentHostTopology(source) {
   return findAssignNeedle(source) !== null;
 }
@@ -61,7 +81,8 @@ export function isAgentHostTopologyGuarded(source) {
 }
 
 /**
- * 定位唯一赋值点的 RHS。多处赋值 / RHS 形态异常 → 抛错 (fail closed: 版本改写了判定, 需要更新 installer)。
+ * Locate the RHS of the unique assignment point. Multiple assignments/RHS morphological exception → throw error (fail closed: The version has rewritten the judgment, and the installer needs to be updated).
+
  * @returns {{ start: number, end: number, rhs: string }}
  */
 export function locateTopologyRhs(source, label) {
@@ -74,7 +95,8 @@ export function locateTopologyRhs(source, label) {
   const start = at + needle.length;
   const node = parseExpressionAt(source, start, label);
   const rhs = source.slice(start, node.end);
-  // 压缩产物里 RHS 是几个局部变量的布尔组合; 过长或跨行说明定位偏了, 宁可不改
+  // RHS in the compression product is a Boolean combination of several local variables; if it is too long or crosses a line, it means that the positioning is off, and it is better not to change it.
+
   if (!rhs || rhs.length > 200 || rhs.includes('\n')) {
     throw new Error(`${label}: agent host topology RHS looks wrong ("${rhs.slice(0, 60)}")`);
   }
@@ -89,7 +111,8 @@ export function guardAgentHostTopology(source, label) {
   const { start, end, rhs } = locateTopologyRhs(source, label);
   const wrapped = `(/*${TOPOLOGY_MARKER}*/globalThis.${TOPOLOGY_MARKER}?globalThis.${TOPOLOGY_MARKER}(${rhs}):${rhs})`;
   const out = source.slice(0, start) + wrapped + source.slice(end);
-  // 局部校验: 同一位置重新解析应恰好覆盖 wrapped, 后续代码 (日志调用) 原样保留
+  // Local verification: re-parsing at the same position should exactly cover wrapped, and subsequent code (log calls) should be kept as is
+
   const verify = parseExpressionAt(out, start, `${label} (topology guarded)`, true);
   if (verify.end !== start + wrapped.length || verify.expression?.type !== 'ConditionalExpression') {
     throw new Error(`${label}: agent host topology guard verification failed`);

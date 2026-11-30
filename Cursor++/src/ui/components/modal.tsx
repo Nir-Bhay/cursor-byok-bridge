@@ -1,8 +1,11 @@
 /**
- * 通用 Modal 组件 — 浮动顶层对话框，可复用。
+ * Universal Modal component - floating top-level dialog box, reusable.
+
  *
- * showExpr: Alpine 表达式控制显隐 (如 "$store.app.searchDialogOpen")
- * title: 标题文字
+ * showExpr: Alpine expression control display (such as "$store.app.searchDialogOpen")
+
+ * title: title text
+
  */
 export function Modal({ showExpr, title, children }: { showExpr: string, title: string, children: any }) {
   return (

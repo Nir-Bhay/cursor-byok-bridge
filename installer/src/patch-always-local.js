@@ -29,8 +29,10 @@ export function patchAlwaysLocal(paths, log) {
 
   const modified = [];
   const original = readFileSync(paths.alwaysLocalMain, 'utf-8');
-  // 先剥离旧版本路由块 (直接 install 时可能残留), 否则新版会叠加在旧版之上 ——
-  // 各版本守卫标记互不相同, 叠加后两层都会包装 http.request
+  // First peel off the old version routing block (it may remain when installing directly), otherwise the new version will be superimposed on the old version——
+
+  // The guard tags of each version are different from each other. After superposition, both layers will wrap http.request.
+
   let patched = stripLegacyRouterPayload(original);
 
   // 1. Shared process-local router.
@@ -126,16 +128,22 @@ export function checkAlwaysLocalPatch(paths, log) {
   }
 }
 
-// ---- AST: 定位 activate 函数体插入点 ----
+// ---- AST: Locate the activate function body insertion point ----
+
 
 /**
- * 构建等待 BYOK server 就绪的代码片段。
+ * Build the code snippet that waits for the BYOK server to be ready.
+
  *
- * 注入到 cursor-always-local 的 activate 函数体开头。
- * 将 activate 从同步改为 async，轮询 /health 直到 server 响应。
+ * Injected into cursor-always-local at the beginning of the activate function body.
+
+ * Change activate from synchronous to async, polling /health until server responds.
+
  *
- * host/port 在 Cursor 进程内运行时从 ~/.ccursor/routes.json 读取，
- * 不存在或损坏时回退到 DEFAULT_HOST/PORT。整段代码无 npm 依赖。
+ * host/port is read from ~/.ccursor/routes.json when running within the Cursor process,
+
+ * Fallback to DEFAULT_HOST/PORT if not present or corrupted. The entire code has no npm dependencies.
+
  */
 function buildWaitSnippet(processLabel) {
   const fallbackHost = JSON.stringify(DEFAULT_HOST);
@@ -181,26 +189,35 @@ export function injectActivateWait(source, processLabel, log) {
 }
 
 /**
- * AST 定位 cursor-always-local 的 activate 函数体开头。
+ * The AST locates the beginning of the activate function body of cursor-always-local.
+
  *
- * 匹配 AST 指纹（跨版本兼容，不依赖变量名或空格格式）：
+ * Matches AST fingerprints (compatible across versions, does not rely on variable names or whitespace formatting):
+
  *   AssignmentExpression
  *     left: MemberExpression(object: Identifier, property: "activate")
  *     right: FunctionExpression
- *       body: BlockStatement ← 函数体 { 之后就是插入点
+ *       body: BlockStatement ← function body { followed by the insertion point
+
  *
- * 验证条件：
- *   1. 赋值右侧是 FunctionExpression（非箭头函数）
- *   2. 同一源码区域内存在 .deactivate= 赋值（确认是扩展主模块）
+ * Verification conditions:
+
+ *   1. The right side of the assignment is FunctionExpression (non-arrow function)
+
+ *   2. There is a .deactivate= assignment in the same source code area (confirm that it is an extended main module)
+
  *
- * 返回 { bodyStart, funcKeyword, isAsync } 或 null。
+ * Returns { bodyStart, funcKeyword, isAsync } or null.
+
  */
 function findActivateInsertPosition(source, log) {
-  // 模式 A (3.1.17): .activate = function(n) { ... }
+  // Mode A (3.1.17): .activate = function(n) { ... }
+
   const resultA = findActivateAssignment(source, log);
   if (resultA) return resultA;
 
-  // 模式 B (3.2.11+): n.d(r, {activate: ()=>lkt}) + function lkt(n) { ... }
+  // Mode B (3.2.11+): n.d(r, {activate: ()=>lkt}) + function lkt(n) { ... }
+
   const resultB = findActivateExportedFunction(source, log);
   if (resultB) return resultB;
 
@@ -277,11 +294,14 @@ function findActivateAssignment(source, log) {
 }
 
 function findActivateExportedFunction(source, log) {
-  // 3.2.11+ webpack exports 模式:
-  //   n.d(r, {activate: ()=>lkt, deactivate: ()=>ukt})
-  // 需要 AST 精确匹配: 找 ObjectExpression 中 activate 属性的 ArrowFunction 返回的标识符
+  // 3.2.11+ webpack exports mode:
 
-  // 1. 扫描 "activate" 出现位置，提取包含它的对象字面量片段
+  //   n.d(r, {activate: ()=>lkt, deactivate: ()=>ukt})
+  // Requires an exact AST match: Find the identifier returned by the ArrowFunction of the activate attribute in the ObjectExpression
+
+
+  // 1. Scan the occurrence position of "activate" and extract the object literal fragment containing it
+
   const NEEDLE = 'activate';
   let searchFrom = 0;
   let activateFuncName = null;
@@ -292,16 +312,19 @@ function findActivateExportedFunction(source, log) {
     if (idx < 0) break;
     searchFrom = idx + NEEDLE.length;
 
-    // 排除 deactivate 等
+    // Exclude deactivate etc.
+
     if (idx > 0 && /[a-zA-Z_$]/.test(source[idx - 1])) continue;
     if (idx + NEEDLE.length < source.length && /[a-zA-Z0-9_$]/.test(source[idx + NEEDLE.length])) continue;
 
-    // 向前找 { 起始
+    // Find forward { start
+
     let objStart = idx;
     while (objStart > 0 && source[objStart] !== '{') objStart--;
     if (source[objStart] !== '{') continue;
 
-    // 向后找 } 结束
+    // Find backward } end
+
     let objEnd = idx;
     let braceDepth = 0;
     for (let k = objStart; k < source.length && k < objStart + 500; k++) {
@@ -310,7 +333,8 @@ function findActivateExportedFunction(source, log) {
     }
     if (braceDepth !== 0) continue;
 
-    // 用 acorn 解析对象字面量
+    // Parsing object literals with acorn
+
     const objSnippet = '(' + source.substring(objStart, objEnd) + ')';
     let ast;
     try {
@@ -324,7 +348,8 @@ function findActivateExportedFunction(source, log) {
     const obj = exprStmt.expression;
     if (!obj || obj.type !== 'ObjectExpression') continue;
 
-    // 找 activate 属性 + deactivate 属性（验证是扩展 exports）
+    // Find the activate attribute + deactivate attribute (validation is extended exports)
+
     let activateProp = null;
     let hasDeactivate = false;
     for (const prop of obj.properties) {
@@ -336,7 +361,8 @@ function findActivateExportedFunction(source, log) {
     }
     if (!activateProp || !hasDeactivate) continue;
 
-    // activate 的值必须是 ArrowFunctionExpression，body 是 Identifier
+    // The value of activate must be ArrowFunctionExpression, body is Identifier
+
     const arrow = activateProp.value;
     if (!arrow || arrow.type !== 'ArrowFunctionExpression') continue;
     if (!arrow.body || arrow.body.type !== 'Identifier') continue;
@@ -349,7 +375,8 @@ function findActivateExportedFunction(source, log) {
 
   if (!activateFuncName) return null;
 
-  // 2. 找到 function <activateFuncName>( 的定义位置，用 AST 验证
+  // 2. Find the definition location of function <activateFuncName>( and verify it with AST
+
   const funcNeedle = 'function ' + activateFuncName;
   // Webpack emits the export table at the start of a module and the exported
   // declaration later in that same module. Starting at the export object avoids
@@ -357,7 +384,8 @@ function findActivateExportedFunction(source, log) {
   let fIdx = source.indexOf(funcNeedle, activateExportEnd);
   if (fIdx < 0) fIdx = source.lastIndexOf(funcNeedle, activateExportEnd);
   while (fIdx >= 0) {
-    // 提取 function name(params){} 最小片段
+    // Extract the smallest fragment of function name(params){}
+
     let i = fIdx + funcNeedle.length;
     while (i < source.length && source[i] !== '(') i++;
     if (i >= source.length) { fIdx = source.indexOf(funcNeedle, fIdx + 1); continue; }

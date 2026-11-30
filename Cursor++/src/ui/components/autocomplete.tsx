@@ -1,4 +1,5 @@
-/** Autocomplete 下拉浮层 — 嵌套在 model-card 的 API Model 字段内 */
+/** Autocomplete drop-down floating layer — nested within the API Model field of model-card */
+
 export function Autocomplete() {
   return (
     <div
@@ -6,7 +7,8 @@ export function Autocomplete() {
       x-show="$store.app.ac && $store.app.ac.pid === p.id && $store.app.ac.mid === m.id"
       x-cloak
     >
-      {/* 结果未到达时显示 loading */}
+      {/* Displayed when results have not arrived loading */}
+
       <div class="ac-loading" x-show="!$store.app.ac?.results?.length">
         <span class="ac-spinner"></span>
       </div>

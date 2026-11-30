@@ -1,8 +1,10 @@
 /**
  * Google Gemini Provider
  *
- * 实现 LLMProvider 接口，封装 @google/genai SDK。
- * 支持 streaming, tool calls, thinking (Gemini 2.5+)。
+ * Implement the LLMProvider interface and encapsulate @google/genai SDK.
+
+ * Support streaming, tool calls, thinking (Gemini 2.5+).
+
  */
 import { GoogleGenAI, ThinkingLevel, type GenerateContentConfig, type ThinkingConfig } from '@google/genai';
 import type { ProviderEntry } from '../../data/defaults';
@@ -18,7 +20,7 @@ function mapThinkingLevelToGemini(level: NonNullable<LLMStreamRequest['thinkingL
         case 'low': return ThinkingLevel.LOW;
         case 'medium': return ThinkingLevel.MEDIUM;
         case 'high': return ThinkingLevel.HIGH;
-        case 'xhigh': return ThinkingLevel.HIGH; // Gemini 最高档为 HIGH
+        case 'xhigh': return ThinkingLevel.HIGH; // The highest level of Gemini is HIGH
         case 'max': return ThinkingLevel.HIGH;
     }
 }
@@ -67,7 +69,8 @@ export class GeminiProvider implements LLMProvider {
         }
 
         if (request.thinking) {
-            // 优先级: 精确 budget > level > 自动 (-1)
+            // Priority: exact budget > level > automatic (-1)
+
             const tc: ThinkingConfig = { includeThoughts: true };
             if (request.thinkingBudgetTokens !== undefined) {
                 tc.thinkingBudget = request.thinkingBudgetTokens;

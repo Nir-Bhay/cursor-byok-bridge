@@ -4,14 +4,20 @@ import { buildContextBreakdown } from '../handlers/agent/conversationRuntime'
 import { ContextTokenTracker } from '../handlers/agent/tokenCounter'
 
 /**
- * Context breakdown 的 tools / mcp 分类边界。
+ * Tools/mcp classification boundaries for Context breakdown.
+
  *
- * 划分依据是**来源**而非性质:
- *   tools — 内置工具 (含 GetDynamicTools / CallDynamicTool 两个 meta 工具)
- *   mcp   — 一切 MCP 来的东西 (dynamic_tools 段、mcp_instructions 段、
- *           legacy 扁平表里的 MCP schema、GetDynamicTools 的 discovery 结果)
+ * Classification is based on **source** rather than nature:
+
+ *   tools — built-in tools (including GetDynamicTools / CallDynamicTool two meta tools)
+
+ *   mcp — Everything from MCP (dynamic_tools section, mcp_instructions section,
+
+ *           Discovery results of MCP schema and GetDynamicTools in legacy flat table)
+
  *
- * 这样 legacy 与 dynamic 两种模式下 "MCP 吃了多少 context" 的口径才一致。
+ * In this way, the caliber of "how many contexts MCP has eaten" will be the same in both legacy and dynamic modes.
+
  */
 
 function tokensOf(categories: Array<{ id: string, estimatedTokens: number }>, id: string): number {
@@ -44,8 +50,8 @@ it('uses the official label for the mcp breakdown category', () => {
   }])
 })
 
-describe('legacy 模式 (MCP 工具进扁平 requestTools)', () => {
-  it('扁平表里的 MCP 工具 schema 计入 mcp 而非 tools', () => {
+describe('legacy mode (MCP tools into flat requestTools)', () => {
+  it('MCP tools schema in flat table counts as mcp instead of tools', () => {
     const withMcp = buildContextBreakdown({
       systemContent: 'You are an assistant.',
       preambleUserContent: '',
@@ -61,13 +67,14 @@ describe('legacy 模式 (MCP 工具进扁平 requestTools)', () => {
       mcpToolNames: new Set<string>(),
     })
 
-    // 加入一个 MCP 工具后,tools 分类不应变化,增量全落在 mcp
+    // After adding an MCP tool, the tools category should not change, and all increments fall within mcp
+
     expect(tokensOf(withMcp, 'tools')).toBe(tokensOf(withoutMcp, 'tools'))
     expect(tokensOf(withMcp, 'mcp')).toBeGreaterThan(0)
     expect(tokensOf(withoutMcp, 'mcp')).toBe(0)
   })
 
-  it('将 ListMcpResources 作为内置资源发现工具计入 Tool definitions', () => {
+  it('Include ListMcpResources as a built-in resource discovery tool in Tool definitions', () => {
     const categories = buildContextBreakdown({
       systemContent: 'x',
       preambleUserContent: '',
@@ -79,7 +86,7 @@ describe('legacy 模式 (MCP 工具进扁平 requestTools)', () => {
     expect(tokensOf(categories, 'mcp')).toBe(0)
   })
 
-  it('空 MCP 集合不会凭空产生 "[]" 的 token', () => {
+  it('An empty MCP set will not generate "[]" tokens out of thin air.', () => {
     const c = buildContextBreakdown({
       systemContent: 'x',
       preambleUserContent: '',
@@ -91,7 +98,7 @@ describe('legacy 模式 (MCP 工具进扁平 requestTools)', () => {
   })
 })
 
-describe('dynamic 模式 (discovery 结果进对话历史)', () => {
+describe('dynamic mode (discovery results enter conversation history)', () => {
   const DISCOVERY = JSON.stringify({
     mode: 'namespace',
     namespace: 'user-ida-pro-mcp',
@@ -110,7 +117,7 @@ describe('dynamic 模式 (discovery 结果进对话历史)', () => {
     mcpToolNames: new Set<string>(),
   }
 
-  it('anthropic 形态: tool_result block 被计入 (曾整块漏掉)', () => {
+  it('anthropic form: tool_result block is included (the whole block was missed)', () => {
     const c = buildContextBreakdown({
       ...base,
       requestMessages: [{
@@ -121,7 +128,7 @@ describe('dynamic 模式 (discovery 结果进对话历史)', () => {
     expect(tokensOf(c, 'mcp')).toBeGreaterThan(100)
   })
 
-  it('openai 形态: role=tool 消息计入同一分类,与 anthropic 口径一致', () => {
+  it('openai form: role=tool messages are included in the same category, consistent with the anthropopic caliber', () => {
     const anthropic = buildContextBreakdown({
       ...base,
       requestMessages: [{
@@ -141,7 +148,7 @@ describe('dynamic 模式 (discovery 结果进对话历史)', () => {
     expect(tokensOf(openai, 'mcp')).toBe(tokensOf(anthropic, 'mcp'))
   })
 
-  it('非 MCP 的工具结果归 conversation,不污染 mcp', () => {
+  it('Non-MCP tool results belong to conversation and do not pollute mcp', () => {
     const c = buildContextBreakdown({
       ...base,
       requestMessages: [{
@@ -155,7 +162,7 @@ describe('dynamic 模式 (discovery 结果进对话历史)', () => {
     expect(tokensOf(c, 'conversation')).toBeGreaterThan(0)
   })
 
-  it('openai 形态的工具结果不被重复计数', () => {
+  it('openai form tool results are not counted twice', () => {
     const c = buildContextBreakdown({
       ...base,
       requestMessages: [{
@@ -166,15 +173,16 @@ describe('dynamic 模式 (discovery 结果进对话历史)', () => {
       }] as LLMMessage[],
     })
     const once = buildContextBreakdown({ ...base, requestMessages: [] })
-    // 400 个 'A' 约 50 token;若重复计数会翻倍
+    // 400 'A's are about 50 tokens; if repeated counting will be doubled
+
     const delta = tokensOf(c, 'conversation') - tokensOf(once, 'conversation')
     expect(delta).toBeGreaterThan(20)
     expect(delta).toBeLessThan(120)
   })
 })
 
-describe('<dynamic_tools> 段', () => {
-  it('计入 mcp,且不残留在 system_prompt 里', () => {
+describe('<dynamic_tools> section', () => {
+  it('Included in mcp and not left in system_prompt', () => {
     const section = '\n<dynamic_tools>\nYou have access to tools through dynamic namespaces.\n</dynamic_tools>'
     const withSection = buildContextBreakdown({
       systemContent: `You are an assistant.${section}`,
@@ -191,7 +199,8 @@ describe('<dynamic_tools> 段', () => {
       mcpToolNames: new Set<string>(),
     })
     expect(tokensOf(withSection, 'mcp')).toBeGreaterThan(0)
-    // 段落被剥离,system_prompt 不应因此增长
+    // Paragraphs are stripped, system_prompt should not grow as a result
+
     expect(tokensOf(withSection, 'system_prompt')).toBe(tokensOf(withoutSection, 'system_prompt'))
   })
 })

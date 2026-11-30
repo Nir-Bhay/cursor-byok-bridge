@@ -4,7 +4,8 @@ import type { EditPlan } from './editPlans';
 import type { ToolExecBuildOptions, ToolRegistryEntry } from './types';
 import { toProviderFamily } from './types';
 
-// ── 逐工具导入 ──
+// ── Import tool by tool ──
+
 import { ShellTool } from './definitions/Shell';
 import { GlobTool } from './definitions/Glob';
 import { GrepTool } from './definitions/Grep';
@@ -29,11 +30,14 @@ import { GetDynamicToolsTool } from './definitions/GetDynamicTools';
 import { ApplyPatchTool } from './definitions/ApplyPatch';
 import { CreatePlanTool } from './definitions/CreatePlan';
 import { UpdateCurrentStepTool } from './definitions/UpdateCurrentStep';
-// SemanticSearch 暂不注册 — BYOK server 无 retrieval 后端,
-// 下发给 LLM 只会产生无意义的工具调用。待实现 retrieval 服务后恢复。
+// SemanticSearch is not registered yet — BYOK server has no retrieval backend,
+
+// Sending it to LLM will only generate meaningless tool calls. It will be restored after the retrieval service is implemented.
+
 // import { SemanticSearchTool } from './definitions/SemanticSearch';
 
-// 顺序对齐官方 Server (Haiku + Gemini 双提取验证)
+// Sequential alignment official Server (Haiku + Gemini double extraction verification)
+
 const TOOL_REGISTRY: ToolRegistryEntry[] = [
     UpdateCurrentStepTool,
     ShellTool,
@@ -67,8 +71,10 @@ export function listRegisteredTools(): ToolRegistryEntry[] {
 }
 
 /**
- * 按 provider 返回该 provider 应暴露给 LLM 的工具定义列表。
- * 每个 ToolRegistryEntry.llmToolByProvider 中未包含该 provider 族的工具将被过滤。
+ * Returns by provider a list of tool definitions that this provider should expose to LLM.
+
+ * Tools that do not contain this provider family in each ToolRegistryEntry.llmToolByProvider will be filtered.
+
  */
 export function listBuiltinLlmTools(provider: ProviderType): LLMTool[] {
     const family = toProviderFamily(provider);
@@ -87,12 +93,17 @@ export function findToolByCursorType(cursorToolType: string): ToolRegistryEntry 
 }
 
 /**
- * 按 LLM 工具名（alias）查找 buildStartedArgs。
- * 不能用 cursorToolType 查找，因为 Edit 和 Write 共享 editToolCall。
+ * Find buildStartedArgs by LLM tool name (alias).
+
+ * Cannot lookup with cursorToolType because Edit and Write share editToolCall.
+
  *
- * MCP 工具: 工具名是动态的 (如 "cursor-ide-browser-browser_navigate"),
- * 不在任何 entry 的 aliases 里。resolveToolCall 已识别并在 input 中标记了
- * providerIdentifier,这里据此路由到 CallMcpTool 的 builder。
+ * MCP tools: tool names are dynamic (e.g. "cursor-ide-browser-browser_navigate"),
+
+ * Not in any entry's aliases. resolveToolCall is recognized and marked in input
+
+ * providerIdentifier, here it is routed to the builder of CallMcpTool.
+
  */
 export function buildRegisteredToolArgs(
     llmToolName: string,
@@ -111,8 +122,10 @@ export function buildRegisteredToolArgs(
 }
 
 /**
- * 按 LLM 工具名（alias）查找 buildExecArgs。
- * MCP 工具同上,通过 providerIdentifier 路由到 CallMcpTool。
+ * Find buildExecArgs by LLM tool name (alias).
+
+ * The MCP tool is the same as above, routing to CallMcpTool through providerIdentifier.
+
  */
 export function buildRegisteredExecArgs(
     llmToolName: string,

@@ -1,41 +1,67 @@
 /**
- * ByokError → ConnectError 统一包装 (阶段 1, 最小可用)
+ * ByokError → ConnectError unified packaging (stage 1, minimum available)
+
  *
- * ## 设计目标
+ * ## Design goals
+
  *
- * Cursor 客户端 Composer input 上方的"retry banner"只会在 SSE 流以 ConnectError
- * 结尾且 error.details 里包含 `aiserver.v1.ErrorDetails` Any 时才会触发。
+ * The "retry banner" above the Cursor client's Composer input will only appear in the SSE stream with ConnectError
+
+ * It will be triggered only when the error.details contains `aiserver.v1.ErrorDetails` Any at the end.
+
  *
- * 逆向摘要 (workbench.desktop.main.js):
- *   - 客户端 `P7(ConnectError)` 通过 `findDetails(ErrorDetailsSchema).at(0)` 解包
- *   - `composer.maybeThrowErrorAndRetry` 把解包结果写入 ComposerData.submitErrorDetails
- *   - Glass Composer 的 `Lzv` React 组件订阅此字段渲染 banner
- *   - `is_retryable = true` 决定"Try again"按钮是否出现 (未设置时默认 true)
- *   - 点击 retry 会重发最后一条 human bubble, 不带任何 resumeToken
+ * Reverse summary (workbench.desktop.main.js):
+
+ *   - Client `P7(ConnectError)` unpacked via `findDetails(ErrorDetailsSchema).at(0)`
+
+ *   - `composer.maybeThrowErrorAndRetry` writes the unpacking result to ComposerData.submitErrorDetails
+
+ *   - Glass Composer's `Lzv` React component subscribes to this field to render the banner
+
+ *   - `is_retryable = true` determines whether the "Try again" button appears (defaults to true if not set)
+
+ *   - Clicking retry will resend the last human bubble without any resumeToken
+
  *
- * 所以 BYOK server 要做的事就一件: 遇到错误时抛一个 ConnectError, details 里带
- * 正确构造的 ErrorDetails message。阶段 1 暂时不做按根因细分 (AuthError /
- * ConfigError / UpstreamError / ProtocolError / ToolError 这些), 先用 3 个粗粒度
- * 工厂覆盖现有 3 个 catch 点。细分会在阶段 2 (Error 类层级 + provider 适配器)
- * 展开。
+ * So the BYOK server has only one thing to do: throw a ConnectError when encountering an error, and include it in details
+
+ * Correctly constructed ErrorDetails message. Phase 1 does not perform root cause segmentation for the time being (AuthError/
+
+ * ConfigError / UpstreamError / ProtocolError / ToolError, etc.), first use 3 coarse-grained
+
+ * Factory covers existing 3 indivual catch point。 Breakdown will be in stage 2 (Error class hierarchy + provider adapter)
+
+ * Expand.
+
  *
- * ## 使用
+ * ## Use
+
  *
- *   throw makeProviderError(e)                      // LLM stream 崩了 (通常 retryable)
- *   throw makeToolError(e)                          // 工具调用崩了 (通常 retryable)
- *   throw makeModelNotFoundError(modelId)           // 未登记模型 (不可 retry)
+ *   throw makeProviderError(e) // LLM stream crashed (usually retryable)
+
+ *   throw makeToolError(e) // tool call crashed (usually retryable)
+
+ *   throw makeModelNotFoundError(modelId) // The model is not registered (cannot be retryed)
+
  *
- * ## 阶段 1 的简化
+ * ## Simplification of Phase 1
+
  *
- * - 只有 3 个工厂 + 1 个内部 make() — 不是完整的 class 层级
- * - 所有错都用 `Code.Internal` — 客户端不看 Connect code, 只看 ErrorDetails
- * - title / detail 直接从原始 error 提取, 不做二次翻译
- * - additional_info 塞了 errorClass / stack preview, 方便调试
+ * - Only 3 factories + 1 internal make() — not a full class hierarchy
+
+ * - Use `Code.Internal` for all errors — the client does not look at Connect code, only ErrorDetails
+
+ * - title/detail are extracted directly from the original error without secondary translation.
+
+ * - additional_info is stuffed with errorClass / stack preview to facilitate debugging
+
  */
 import { create } from '@bufbuild/protobuf'
 import { Code, ConnectError } from '@connectrpc/connect'
-// ErrorDetails / CustomErrorDetails 自 3.17.8 起由 emitter 拆入 shared 包 ——
-// 它们同时被 agent_v1 与 aiserver_v1 引用,触发跨包提取。类型本身未变。
+// ErrorDetails / CustomErrorDetails is unpacked by emitter into shared package since 3.17.8 -
+
+// They are referenced by agent_v1 and aiserver_v1 at the same time, triggering cross-package extraction. The type itself remains unchanged.
+
 import {
   CustomErrorDetailsSchema,
   ErrorDetails_Error,
@@ -43,27 +69,37 @@ import {
 } from '../gen/aiserver_v1_shared_pb'
 
 export interface MakeByokErrorOptions {
-  /** aiserver.v1.ErrorDetails.Error enum — 决定客户端走哪条 gating 分支 */
+  /** aiserver.v1.ErrorDetails.Error enum — determines which gating branch the client should take */
+
   errorCode: ErrorDetails_Error
-  /** Banner 粗体标题 */
+  /** Banner bold title */
+
   title: string
-  /** Banner Markdown 正文 */
+  /** Banner Markdown text */
+
   detail: string
-  /** true 时 banner 上出现"Try again"按钮 (默认 true, 参考 workbench.desktop.main.js:44074) */
+  /** When true, the "Try again" button appears on the banner (default true, refer to workbench.desktop.main.js:44074) */
+
   isRetryable?: boolean
-  /** 附加到 additional_info 里的 k/v (工具名 / 模型 ID / request id 等) */
+  /** k/v appended to additional_info (tool name / model ID / request id, etc.) */
+
   additionalInfo?: Record<string, string>
-  /** 原始 error, 会绑到 ConnectError.cause 方便上游日志 */
+  /** The original error will be tied to ConnectError.cause to facilitate upstream logging. */
+
   cause?: unknown
 }
 
 /**
- * 构造一个带 aiserver.v1.ErrorDetails outgoing detail 的 ConnectError。
+ * Constructs a ConnectError with aiserver.v1.ErrorDetails outgoing detail.
+
  *
- * ## Connect Code 选择(非常重要)
+ * ## Connect Code selection (very important)
+
  *
- * 客户端在 **non-Glass Composer 路径** (EOi 组件, 对话气泡内 inline error) 里,
- * detail 文案渲染有一条硬编码 gating:
+ * Client in **non-Glass Composer path** (EOi component, inline error in dialog bubble),
+
+ * The detail copy rendering has a hard-coded gating:
+
  *
  *   switch (connectCode) {
  *     case Code.Internal:
@@ -73,17 +109,25 @@ export interface MakeByokErrorOptions {
  *       return details.detail ?? errorMessage ?? "Connection failed..."
  *   }
  *
- * 意思是: 只要 ConnectError.code 是 `Internal` 或 `Unknown`, 客户端就会
- * **完全忽略我们传的 details.detail**, 直接替换成硬编码兜底文案。
+ * Meaning: As long as ConnectError.code is `Internal` or `Unknown`, the client will
+
+ * **Completely ignore the details.detail we passed** and directly replace it with hard-coded details.
+
  *
- * 所以我们必须用其他 Connect Code 来保证 detail 能被原样渲染:
+ * So we must use other Connect Code to ensure that detail can be rendered as is:
+
  *
- *   - `Code.Unavailable`       (14) — 可 retry 的上游临时错 (429 / 5xx / stream 断)
- *   - `Code.FailedPrecondition` (9) — 需要改配置才能恢复的永久错 (未登记模型 / 认证错)
+ *   - `Code.Unavailable` (14) — Retryable upstream temporary errors (429 / 5xx / stream break)
+
+ *   - `Code.FailedPrecondition` (9) — Permanent error that requires configuration changes to recover (unregistered model/authentication error)
+
  *
- * Glass Composer 的 banner 组件 (Lzv/D40/P40) 不看 connect code, 直接透传
- * details.title / details.detail, 所以对它来说用什么 code 都一样 —— 这里
- * 的选择纯粹是为了兼容 non-Glass 路径。
+ * Glass Composer's banner component (Lzv/D40/P40) does not look at the connect code and directly transmits it transparently
+
+ * details.title / details.detail, so it doesn’t matter what code you use for it - here
+
+ * was chosen purely for compatibility with non-Glass paths.
+
  */
 export function makeByokConnectError(opts: MakeByokErrorOptions): ConnectError {
   const isRetryable = opts.isRetryable ?? true
@@ -98,8 +142,10 @@ export function makeByokConnectError(opts: MakeByokErrorOptions): ConnectError {
     isExpected: false,
   })
 
-  // 按 retryable 语义二分 Connect Code, 避免 Internal/Unknown 触发客户端
-  // EOi 分支的硬编码文案替换。
+  // Divide Connect Code according to retryable semantics to avoid Internal/Unknown triggering the client
+
+  // Hardcoded copywriting replacement for EOi branches.
+
   const connectCode = isRetryable ? Code.Unavailable : Code.FailedPrecondition
 
   return new ConnectError(
@@ -111,19 +157,27 @@ export function makeByokConnectError(opts: MakeByokErrorOptions): ConnectError {
   )
 }
 
-// ── 粗粒度工厂 ────────────────────────────────────────────────
+// ──Coarse-grained factory─────────────────────────────────────────────
+
 
 /**
- * LLM provider 调用层错误 (流中断 / 429 / 5xx / 协议错 / 鉴权错)。
+ * LLM provider call layer error (stream interruption/429/5xx/protocol error/authentication error).
+
  *
- * 阶段 1 没有 ByokError 类层级, 也没在 provider 层做 HTTP status 判别,
- * 这里只能靠 **错误消息前缀的启发式匹配** 把观测到的 "retry 必然无效" 类
- * (图 31/33/34/35/36/37/38/39) 挑出来, 强制 isRetryable=false。
+ * Phase 1 does not have a ByokError class hierarchy, nor does it perform HTTP status judgment at the provider layer.
+
+ * Here we can only rely on **heuristic matching of error message prefix** to correct the observed "retry must be invalid" class
+
+ * (Figure 31/33/34/35/36/37/38/39) Single out, enforce isRetryable=false.
+
  *
- * 其他未识别的错保守默认可 retry, 这样图 30 (stream 断) 和 429/5xx 之类
- * 真正的 transient 错能一键恢复。
+ * Other unrecognized errors can be retry by default, such as Figure 30 (stream interruption) and 429/5xx.
+
+ * True transient errors can be recovered with one click.
+
  *
- * 这个启发式是临时方案, 阶段 2 会被 provider 层的 HTTP status 判断替代。
+ * This heuristic is a temporary solution, and phase 2 will be replaced by the HTTP status judgment of the provider layer.
+
  */
 export function makeProviderError(cause: unknown, extra?: Record<string, string>): ConnectError {
   const message = extractErrorMessage(cause)
@@ -146,23 +200,34 @@ export function makeProviderError(cause: unknown, extra?: Record<string, string>
 }
 
 /**
- * 启发式: 识别 retry 必然无效的错误类型。
+ * Heuristic: Identify error types for which retry must be invalid.
+
  *
- * 覆盖的观测类 (实际截图编号 30-39):
- *   - 401/403 auth 错     → 图 38   (api key 错)
- *   - 404 路由错          → 图 31, 34 (baseUrl 错)
- *   - SDK auth 参数缺失   → 图 35   (Anthropic SDK 报 "Could not resolve authentication method")
- *   - Anthropic 400 协议错 → 图 33   (tool_use 无配对 tool_result)
- *   - Anthropic 400 校验错 → 图 39   (tool name 正则不匹配)
- *   - OpenAI 400 协议错   → 图 36   (no tool output for function call)
- *   - Gemini 400 校验错   → 图 37   (function_response.name empty)
+ * Observation classes covered (actual screenshot numbers 30-39):
+
+ *   - 401/403 auth error → Figure 38 (api key error)
+
+ *   - 404 routing error → Figure 31, 34 (baseUrl error)
+
+ *   - SDK auth parameter is missing → Figure 35 (Anthropic SDK reports "Could not resolve authentication method")
+
+ *   - Anthropic 400 protocol error → Figure 33 (tool_use no matching tool_result)
+
+ *   - Anthropic 400 verification error → Figure 39 (tool name regularity does not match)
+
+ *   - OpenAI 400 protocol error → Figure 36 (no tool output for function call)
+
+ *   - Gemini 400 verification error → Figure 37 (function_response.name empty)
+
  *
- * 未匹配的错误保守默认可 retry (图 30 stream 断 / 图 32 JSON 解析 / 429 / 5xx)。
+ * Unmatched errors can be retry by default (Figure 30 stream break / Figure 32 JSON parsing / 429 / 5xx).
+
  */
 function inferRetryable(rawMessage: string): boolean {
   const msg = rawMessage.toLowerCase()
 
-  // 鉴权类 — retry 无效
+  // Authentication class — retry is invalid
+
   if (/\b401\b/.test(msg) || msg.includes('unauthorized') || msg.includes('auth_error'))
     return false
   if (/\b403\b/.test(msg) || msg.includes('forbidden'))
@@ -170,11 +235,13 @@ function inferRetryable(rawMessage: string): boolean {
   if (msg.includes('could not resolve authentication'))
     return false
 
-  // 路由 / endpoint 错 — retry 无效
+  // Route/endpoint error - retry is invalid
+
   if (/\b404\b/.test(msg) || msg.includes('page not found') || msg.includes('not found'))
     return false
 
-  // upstream 400 请求体校验错 — retry 无效 (我们自己 codec / builder bug)
+  // upstream 400 request body verification error - retry is invalid (our own codec / builder bug)
+
   if (msg.includes('invalid_request_error'))
     return false
   if (msg.includes('tool_use ids were found without tool_result'))
@@ -186,11 +253,13 @@ function inferRetryable(rawMessage: string): boolean {
   if (msg.includes('does not match pattern'))
     return false
 
-  // 其他 — 可 retry
+  // Other — can be retryed
+
   return true
 }
 
-/** 工具执行层错误 (非用户 abort, 非 tool 自身返回的 error envelope) */
+/** Tool execution layer error (non-user abort, non-error envelope returned by the tool itself) */
+
 export function makeToolError(cause: unknown, toolName?: string): ConnectError {
   const message = extractErrorMessage(cause)
   return makeByokConnectError({
@@ -206,7 +275,8 @@ export function makeToolError(cause: unknown, toolName?: string): ConnectError {
   })
 }
 
-/** 未在 providers.json 中登记的 modelId — 必须先改配置, 不能 retry */
+/** ModelId not registered in providers.json - configuration must be changed first, retry cannot be done */
+
 export function makeModelNotFoundError(modelId: string): ConnectError {
   return makeByokConnectError({
     errorCode: ErrorDetails_Error.BAD_MODEL_NAME,
@@ -219,7 +289,8 @@ export function makeModelNotFoundError(modelId: string): ConnectError {
   })
 }
 
-// ── 内部 helper ────────────────────────────────────────────────
+// ── Internal helper ────────────────────────────────────────────
+
 
 function extractErrorMessage(e: unknown): string {
   if (e instanceof Error)

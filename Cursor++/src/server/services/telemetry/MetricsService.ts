@@ -1,10 +1,15 @@
 /**
- * aiserver.v1.MetricsService — 指标上报服务
+ * aiserver.v1.MetricsService — indicator reporting service
+
  *
- * 4 方法:
- *   - ReportIncrement / ReportDecrement (unary) — 计数器增减
- *   - ReportDistribution (unary) — 分布上报
- *   - ReportGauge (unary) — Gauge 指标上报
+ * 4 methods:
+
+ *   - ReportIncrement / ReportDecrement (unary) — Counter increment and decrement
+
+ *   - ReportDistribution (unary) — distribution reporting
+
+ *   - ReportGauge (unary) — Gauge indicator reporting
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

@@ -4,17 +4,25 @@ import { AgentClientMessageSchema } from '../gen/agent_v1_pb'
 import { createEphemeralSession, pushSessionMessage, waitForMessageMatching } from '../handlers/agent/session'
 
 /**
- * steer 注入 (injectContextAction) 的丢弃。
+ * Discard of steer injection (injectContextAction).
+
  *
- * 客户端 3.14.27 起,生成中提交的消息会先尝试 steer —— 乐观渲染人类气泡,
- * 发 ConversationAction{injectContextAction},等服务端应答。
+ * Starting from client 3.14.27, messages submitted during generation will first try to steer - optimistically render human bubbles,
+
+ * Send ConversationAction{injectContextAction} and wait for the server to respond.
+
  *
- * 我们不支持运行中注入,也不应答: 客户端对此本就有兜底 —— run 结束时
- * reconcileSteerItemsWhenIdle 判定 serverConfirmed !== true,撤掉乐观气泡、
- * 把消息退回队列,随后 tryDispatchNextQueueItem 自动发出,消息不会丢。
+ * We do not support run-injection, nor do we respond: the client is already aware of this - at the end of the run
+
+ * reconcileSteerItemsWhenIdle determines serverConfirmed !== true, removes the optimistic bubble,
+
+ * Return the message to the queue, and then tryDispatchNextQueueItem is automatically issued, and the message will not be lost.
+
  *
- * 但这条消息没有任何 waitForMessageMatching 的 predicate 会匹配,留在
- * messages 里只会无限堆积,所以必须在入口丢弃。
+ * But this message does not match any of the waitForMessageMatching predicates and remains
+
+ * Messages will only accumulate infinitely, so they must be discarded at the entrance.
+
  */
 
 function injectMessage(injectionId: string): Record<string, unknown> {
@@ -29,8 +37,8 @@ function injectMessage(injectionId: string): Record<string, unknown> {
   }
 }
 
-describe('injectContextAction 的处理', () => {
-  it('不进消息队列 —— 否则无人消费,永久积压', () => {
+describe('Processing of injectContextAction', () => {
+  it('Do not enter the message queue - otherwise no one will consume it and there will be a permanent backlog.', () => {
     const session = createEphemeralSession('steer-1')
     pushSessionMessage(session, injectMessage('inj-1'))
     pushSessionMessage(session, injectMessage('inj-2'))
@@ -38,7 +46,7 @@ describe('injectContextAction 的处理', () => {
     expect(session.messages).toHaveLength(0)
   })
 
-  it('不干扰同一队列上的 exec 结果等待', async () => {
+  it('Does not interfere with exec result waits on the same queue', async () => {
     const session = createEphemeralSession('steer-2')
     const pending = waitForMessageMatching(session, msg => 'execClientMessage' in msg, 1000)
 
@@ -50,7 +58,7 @@ describe('injectContextAction 的处理', () => {
     expect('execClientMessage' in (got as Record<string, unknown>)).toBe(true)
   })
 
-  it('普通 conversationAction 不受影响', () => {
+  it('Normal conversationAction is not affected', () => {
     const session = createEphemeralSession('steer-3')
     pushSessionMessage(session, {
       conversationAction: { userMessageAction: { userMessage: { text: 'hi' } } },
@@ -58,7 +66,7 @@ describe('injectContextAction 的处理', () => {
     expect(session.messages).toHaveLength(1)
   })
 
-  it('从真实 proto 编解码后仍能识别 —— 字段名不是我们杜撰的', () => {
+  it('It can still be recognized after encoding and decoding from the real proto - the field names are not made up by us', () => {
     const msg = create(AgentClientMessageSchema, {
       message: {
         case: 'conversationAction',

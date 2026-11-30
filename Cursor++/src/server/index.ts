@@ -5,7 +5,8 @@ import cors from '@fastify/cors'
 /**
  * Embedded BYOK Server — Fastify + ConnectRPC
  *
- * 在 extension host 进程内运行，通过 startServer/stopServer 管理生命周期。
+ * Runs within the extension host process and manages the life cycle through startServer/stopServer.
+
  */
 import Fastify from 'fastify'
 import { ensureProvidersFile } from './config/providersStore'
@@ -18,12 +19,16 @@ import routes from './services'
 const RE_CONNECT_RPC_PATH = /\/([^/]+)\/(\w+)$/
 
 /**
- * 高频轮询端点 — 固定走 trace 级别 (默认不可见)。
+ * High frequency polling endpoint - fixed trace level (not visible by default).
+
  *
- * - /auth/full_stripe_profile, /auth/stripe_profile: Cursor 订阅状态轮询
+ * - /auth/full_stripe_profile, /auth/stripe_profile: Cursor subscription status polling
+
  *
- * 节流机制已移除: trace 级别默认被 LogOutputChannel 过滤掉,
- * 开启 trace 时用户自己需要面对所有细节, 不再聚合汇总。
+ * The throttling mechanism has been removed: trace levels are filtered out by LogOutputChannel by default,
+
+ * When turning on trace, users need to face all the details themselves and no longer aggregate them.
+
  */
 const TRACE_PATHS = new Set([
   '/auth/full_stripe_profile',
@@ -32,22 +37,29 @@ const TRACE_PATHS = new Set([
 
 let app: any = null
 
-// ── SSE 日志分发 (per-windowId) ──
-//
-// windowId 从请求头 x-client-wid 直接读取 — 由 renderer inject-patch 注入,
-// 值来自 window.vscodeWindowId。Extension host 侧通过解析 VSCODE_PROCESS_TITLE
-// 中的 [N-M] 得到相同的 N, 两边自然对齐, 无需任何映射表。
+// ── SSE log distribution (per-windowId) ──
 
-/** windowId → SSE response set (extension host 订阅) */
+//
+// windowId is read directly from the request header x-client-wid — injected by renderer inject-patch,
+
+// Value comes from window.vscodeWindowId. Extension host side resolves VSCODE_PROCESS_TITLE
+
+// [N-M] in gets the same N, naturally aligned on both sides, without any mapping table.
+
+
+/** windowId → SSE response set (extension host subscription) */
+
 const logStreams = new Map<number, Set<any>>()
 
-/** 查询 windowId 是否有 SSE 订阅者 (Editor 窗口有, Agent Window 没有) */
+/** Query whether the windowId has an SSE subscriber (Editor window has it, Agent Window does not) */
+
 export function hasLogSubscriber(windowId: number): boolean {
   const s = logStreams.get(windowId)
   return !!s && s.size > 0
 }
 
-/** 向指定 windowId 的所有 SSE 连接推送结构化日志 */
+/** Push structured logs to all SSE connections with the specified windowId */
+
 export function pushLog(windowId: number, entry: LogEntry): void {
   const streams = logStreams.get(windowId)
   if (!streams || streams.size === 0)
@@ -63,7 +75,8 @@ export function pushLog(windowId: number, entry: LogEntry): void {
   }
 }
 
-/** 向所有 SSE 连接广播结构化日志 (系统级日志, 无特定 windowId) */
+/** Broadcast structured logs (system-level logs, no specific windowId) to all SSE connections */
+
 export function broadcastLog(entry: LogEntry): void {
   const data = `data: ${JSON.stringify(entry)}\n\n`
   for (const [, streams] of logStreams) {
@@ -78,7 +91,8 @@ export function broadcastLog(entry: LogEntry): void {
   }
 }
 
-/** 从请求头 x-client-wid 读取 windowId (由 inject-patch 注入) */
+/** Read windowId from request header x-client-wid (injected by inject-patch) */
+
 function resolveWindowId(req: any): number | null {
   const v = req.headers['x-client-wid']
   if (typeof v !== 'string')
@@ -88,19 +102,28 @@ function resolveWindowId(req: any): number | null {
 }
 
 /**
- * Refresh signal — 通过 /byok/events SSE 端点推送给所有 renderer。
+ * Refresh signal — pushed to all renderers via the /byok/events SSE endpoint.
+
  *
- * 触发链路:
- *   extension toggleByok 命令 / providers.json / routes.json 变更
+ * Trigger link:
+
+ *   extension toggleByok command / providers.json / routes.json changes
+
  *     → bumpRefreshSignal()
- *     → 向所有已连接的 renderer SSE 推送 "event: refresh"
- *     → renderer EventSource 监听 refresh 事件
+ *     → Push "event: refresh" to all connected renderers SSE
+
+ *     → renderer EventSource listens for refresh event
+
  *     → globalThis.__byokRefreshModels()
- *     → globalThis.__byokAiSvc.refreshDefaultModels()  (引用由 patch-inject 字符串重写时泄漏)
- *     → 客户端模型选择器自动刷新
+ *     → globalThis.__byokAiSvc.refreshDefaultModels() (reference leaked when rewritten by patch-inject string)
+
+ *     → Client model selector automatically refreshes
+
  *
- * 替换了早期的轮询方案 (renderer 每 3s GET /byok/refresh-signal + counter 对比)。
- * Push 模式零心跳,消除了 trace 级别的轮询噪声,同时响应更及时。
+ * Replaced earlier polling scheme (renderer GET /byok/refresh-signal + counter every 3s vs.).
+
+ * Push mode has zero heartbeat, which eliminates trace-level polling noise and provides more timely response.
+
  */
 const refreshEventStreams = new Set<any>()
 
@@ -126,14 +149,20 @@ export function bumpRefreshSignal(): void {
 }
 
 /**
- * BYOK 开关 / 路由变化后的模型列表刷新: 立即 (经 500ms 防抖) 一次 + 稳定后补发一次。
+ * Model list refresh after BYOK switch/routing change: immediately (after 500ms anti-shake) once + once after stabilization.
+
  *
- * 为什么补发: Cursor 的 aiService._availableModelsFetch 按 coalesceKey 合并「进行中」的请求,
- * 而 key (authId / teamId / 订阅 / 请求体) 不含 BYOK 状态。切换前已发往官方、尚未返回的请求
- * (官方响应实测 0.7–1s) 会被切换后的刷新合并复用, 拿到旧列表 —— 实测 Agent Window 约 1s 错位,
- * 两条完成日志共用同一 catalogRequestId。补发的刷新在旧请求返回后才发起, 保证最终一致。
+ * Why reissue: Cursor's aiService._availableModelsFetch merges "in progress" requests by coalesceKey.
+
+ * The key (authId / teamId / subscription / request body) does not contain BYOK status.Sent to official before switching、Requests that have not yet been returned
+
+ * (Official response measured 0.7–1s) will be refreshed, merged and reused after switching, and the old list is obtained - the measured Agent Window is misaligned in about 1s.
+
+ * Both completion logs share the same catalogRequestId. The reissued refresh is initiated after the old request returns, ensuring eventual consistency.
+
  *
- * 连续调用会顺延补发时刻 (REST / 命令 / onRoutesChange 可能先后触发), 每轮变化至多推送两次。
+ * Continuous calls will postpone the reissue time (REST / command / onRoutesChange may be triggered successively), and each round of changes will be pushed up to twice.
+
  */
 const SETTLE_REFRESH_MS = 1500
 let settleRefreshTimer: ReturnType<typeof setTimeout> | null = null
@@ -149,17 +178,26 @@ export function bumpRefreshSignalForModeChange(): void {
 }
 
 /**
- * 向所有 renderer SSE 推送 redirect 列表变更。
+ * Push redirect list changes to all renderer SSEs.
+
  *
- * inject-patch 的 globalThis.fetch wrapper 里 _restPaths / _restSet 是安装时写死的,
- * 不随 routes.json 运行时变化。toggle BYOK 后需要通过 SSE 推送新列表让 renderer
- * 热更新,否则 OFF 模式下 /auth/poll 仍被拦截到本地,阻断真实登录流程。
+ * _restPaths / _restSet in the globalThis.fetch wrapper of inject-patch are hard-coded during installation.
+
+ * Does not change with routes.json runtime. After toggle BYOK, you need to push the new list through SSE to the renderer
+
+ * Hot update, otherwise /auth/poll will still be intercepted locally in OFF mode, blocking the real login process.
+
  *
- * 两个事件:
- *   - `event: routes`     REST 路径 (不含 "REST:" 前缀) —— inject-patch 替换 _restPaths + _restSet
- *   - `event: rpc-routes` ConnectRPC 规则 (service 或 service/method) —— hook rev2 起 glass 窗口
- *     据此在 renderer 层直接把命中的 RPC 发往本地 (Agent Window 整窗绕过扩展宿主路由, Issue #34)。
- *     旧版 hook 忽略未知事件, 新旧互相兼容。BYOK OFF 时规则为空 → renderer 不做任何路由。
+ * Two events:
+
+ *   - `event: routes` REST paths (without "REST:" prefix) - inject-patch replaces _restPaths + _restSet
+
+ *   - `event: rpc-routes` ConnectRPC rules (service or service/method) - hook glass window since rev2
+
+ *     Based on this, the hit RPC is directly sent to the local in the renderer layer (Agent Window bypasses the extended host routing, Issue #34).
+
+ *     The old version of hook ignores unknown events, and the old and new versions are compatible with each other. The rule is empty when BYOK OFF → renderer does not do any routing.
+
  */
 export function splitRedirect(redirect: string[]): { restPaths: string[], rpcRules: string[] } {
   const restPaths: string[] = []
@@ -215,8 +253,10 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     bodyLimit: 10 * 1024 * 1024,
   })
 
-  // onRequest: 绑定 windowId 到 AsyncLocalStorage, 后续整个处理链
-  // 的 logger 调用都会自动路由到正确的窗口 (per-window SSE 推送)
+  // onRequest: bind windowId to AsyncLocalStorage, and follow the entire processing chain
+
+  // Logger calls are automatically routed to the correct window (per-window SSE push)
+
   server.addHook('onRequest', (req, _reply, done) => {
     const wid = resolveWindowId(req)
     if (wid !== null)
@@ -224,27 +264,38 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     done()
   })
 
-  // Request logging — 通过 logger.xxx() 输出, 由 AsyncLocalStorage 上下文
-  // (在 onRequest hook 中设置) 自动路由到正确的 windowId SSE 连接。
+  // Request logging — Output via logger.xxx(), by AsyncLocalStorage context
+
+  // (Set in onRequest hook) Automatically route to correct windowId SSE connection.
+
   //
-  // 格式统一为 "[CATEGORY] 主体 → 状态 (耗时)":
+  // The format is unified as "[CATEGORY] subject → status (time-consuming)":
+
   //   - [GRPC]  aiserver.v1.AiService/AvailableModels → 200 (5ms)
   //   - [GET]   /byok/refresh-signal → 200 (0ms)
   //   - [POST]  /auth/logout → 200 (1ms)
   //
-  // 判定顺序 (顺序很重要):
-  //   0. OPTIONS (CORS 预检) → trace, 不按 RPC 统计 (否则日志里出现大量误导性的 "→ 204")
-  //   1. TRACE_PATHS 优先 — 高频轮询端点会被 RE_CONNECT_RPC_PATH 错误匹配
-  //      (e.g. /auth/full_stripe_profile → 捕获 auth/full_stripe_profile), 必须先拦截。
-  //   2. ConnectRPC 服务名匹配 — service 段必须含点 (aiserver.v1.AiService),
-  //      与扁平 REST 路径区分。
-  //   3. 其他 REST 端点 → debug
+  // Judgment order (order is important):
+
+  //   0. OPTIONS (CORS preflight) → trace, not based on RPC statistics (otherwise there will be a lot of misleading "→ 204" in the log)
+
+  //   1. TRACE_PATHS takes precedence - high-frequency polling endpoints will be mismatched by RE_CONNECT_RPC_PATH
+
+  //      (e.g. /auth/full_stripe_profile → capture auth/full_stripe_profile), must be intercepted first.
+
+  //   2. ConnectRPC service name matching - the service segment must contain dots (aiserver.v1.AiService),
+
+  //      Differentiate from flat REST paths.
+
+  //   3. Other REST endpoints → debug
+
   server.addHook('onResponse', (req, reply, done) => {
     const url = req.url
     const status = reply.statusCode
     const rt = reply.elapsedTime?.toFixed(0) ?? '?'
 
-    // CORS 预检 (renderer 层直发本地的 Connect 请求会触发) —— 不是 RPC, 不计入 [GRPC]
+    // CORS preflight (triggered when the renderer layer directly sends a local Connect request) - not RPC, not counted in [GRPC]
+
     if (req.method === 'OPTIONS') {
       logger.trace(`[OPTIONS] ${url} → ${status} (${rt}ms)`)
       done()
@@ -271,13 +322,16 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     done()
   })
 
-  // maxAge: 预检结果缓存 10 分钟 (缺省时 Chromium 只缓存 5s, glass 窗口的本地 Connect 请求会频繁多一次 OPTIONS 往返)
+  // maxAge: Preflight results are cached for 10 minutes (by default, Chromium only caches 5s, and the local Connect request of the glass window will frequently require an additional OPTIONS round trip)
+
   await server.register(cors, { origin: true, maxAge: 600 })
   await server.register(fastifyConnectPlugin, { routes })
 
-  // ── SSE 日志流 + 窗口注册 ──
+  // ── SSE log streaming + window registration ──
 
-  // 诊断端点 — 查看 SSE 连接状态 (log-stream per-window + events 广播)
+
+  // Diagnostic endpoint - View SSE connection status (log-stream per-window + events broadcast)
+
   server.get('/byok/debug', async () => ({
     logStreams: Array.from(logStreams.entries()).map(([wid, set]) => ({
       windowId: wid,
@@ -286,8 +340,10 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     refreshEventConnections: refreshEventStreams.size,
   }))
 
-  // SSE 公共头 — reply.raw.writeHead 绕过 Fastify 管道,
-  // 必须手动包含 CORS header (renderer EventSource 受浏览器 CORS 策略限制)
+  // SSE public header — reply.raw.writeHead bypasses Fastify pipeline,
+
+  // CORS header must be included manually (renderer EventSource is subject to browser CORS policy)
+
   const sseHeaders = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache',
@@ -296,7 +352,8 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     'X-Accel-Buffering': 'no',
   }
 
-  // Extension host SSE 订阅 — per-windowId 日志流
+  // Extension host SSE subscription — per-windowId log stream
+
   server.get('/byok/log-stream', async (req, reply) => {
     const wid = Number((req.query as any).windowId)
     if (Number.isNaN(wid)) {
@@ -309,7 +366,8 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
 
     reply.raw.writeHead(200, sseHeaders)
     reply.raw.write(`data: ${JSON.stringify(`[INFO] log stream connected (windowId=${wid})`)}\n\n`)
-    // hijack: 不让 Fastify 关闭 response
+    // hijack: Don't let Fastify close response
+
     reply.hijack()
 
     req.raw.on('close', () => {
@@ -317,15 +375,20 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     })
   })
 
-  // Renderer SSE 订阅 — refresh 事件推送 (BYOK mode / providers 变更时触发模型列表刷新)
-  // 广播式: 所有 renderer 都订阅同一条流, 不按窗口过滤,
-  // 因为 providers / routes 变更是全局事件, 每个窗口都需要刷新。
+  // Renderer SSE subscription — refresh event push (triggers model list refresh when BYOK mode / providers change)
+
+  // Broadcast: All renderers subscribe to the same stream, without filtering by window.
+
+  // Because providers / routes changes are global events, each window needs to be refreshed.
+
   server.get('/byok/events', async (req, reply) => {
     refreshEventStreams.add(reply)
     reply.raw.writeHead(200, sseHeaders)
     reply.raw.write(`: connected\n\n`)
-    // 立即推送当前 redirect 列表 (REST + ConnectRPC) — inject-patch 初始只含 BASE,
-    // 需要 server 就绪后推送完整列表才能拦截 BYOK 路径
+    // Immediately push the current redirect list (REST + ConnectRPC) — inject-patch initially only contains BASE,
+
+    // It is necessary to push the complete list after the server is ready to intercept the BYOK path.
+
     writeRoutesEvents(reply, loadRoutes().redirect)
     reply.hijack()
 
@@ -334,9 +397,12 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
     })
   })
 
-  // BYOK 开关 — renderer (glass sidebar) 通过 fetch 调用
-  // POST /byok/mode {byokMode: 0|1, source?}: 幂等设为目标值 (hook rev2 起的 glass 按钮)
-  // POST /byok/toggle: 旧版 hook 的翻转入口, 500ms 防抖 (见 routesStore.requestByokMode)
+  // BYOK switch — renderer (glass sidebar) called via fetch
+
+  // POST /byok/mode {byokMode: 0|1, source?}: idempotent set to target value (hook glass button since rev2)
+
+  // POST /byok/toggle: Toggle entry for the old version of hook, 500ms anti-shake (see routesStore.requestByokMode)
+
   const applyRestByokRequest = async (target: 0 | 1 | 'toggle', source: string) => {
     const { routes: next, changed } = await requestByokMode(target, source)
     if (changed) {
@@ -386,7 +452,8 @@ export async function startServer(opts: StartServerOptions): Promise<{ host: str
   server.post('/auth/logout', async () => ({ ok: true }))
   server.get('/auth/poll', async () => ({ accessToken: 'byok-token', authId: 'byok-user' }))
 
-  // 日志分发回调: 请求内 → pushLog (per-window), 请求外 → broadcastLog (所有窗口)
+  // Log distribution callback: within request → pushLog (per-window), outside request → broadcastLog (all windows)
+
   setLogBroadcast(broadcastLog)
   setLogPush(pushLog)
   setLogSubscriberCheck(hasLogSubscriber)

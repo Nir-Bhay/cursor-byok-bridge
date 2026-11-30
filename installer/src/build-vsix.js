@@ -1,15 +1,21 @@
 #!/usr/bin/env node
 /**
- * 构建 vsix 并复制到 installer/vsix/
+ * Build vsix and copy to installer/vsix/
+
  *
- * 从 Cursor++ 项目目录构建：
- *   1. 清掉新旧残留 vsix (Cursor++/ 和 installer/vsix/)
+ * Build from the Cursor++ project directory:
+
+ *   1. Clear the old and new vsix (Cursor++/ and installer/vsix/)
+
  *   2. pnpm run package (check-types + lint + esbuild)
  *   3. pnpm exec vsce package
- *   4. 复制 .vsix 到 installer/vsix/
+ *   4. Copy .vsix to installer/vsix/
+
  *
- * 默认 extension root 是 ../Cursor++。
- * 使用 worktree 测试时可通过环境变量覆盖：
+ * The default extension root is ../Cursor++.
+
+ * When using worktree testing, you can override it through environment variables:
+
  *   CURSOR2PLUS_EXTENSION_ROOT=../Cursor++-client-fs-edit-runtime npm run build:all
  */
 import { execSync } from 'child_process';
@@ -26,7 +32,8 @@ const extensionRoot = extensionRootEnv
   : defaultExtensionRoot;
 const vsixDir = join(installerRoot, 'vsix');
 
-// 清掉旧 vsix, 避免残留文件干扰
+// Clear old vsix to avoid interference from residual files
+
 function clearVsix(dir) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir).filter(f => f.endsWith('.vsix'))) {
@@ -42,7 +49,8 @@ if (!existsSync(join(extensionRoot, 'package.json'))) {
 }
 execSync('pnpm run vsix', { cwd: extensionRoot, stdio: 'inherit' });
 
-// 找到生成的 vsix (此时 Cursor++/ 只可能剩下刚打的那一份)
+// Find the generated vsix (at this time Cursor++/ may only have the copy you just typed)
+
 const vsixFiles = readdirSync(extensionRoot).filter(f => f.endsWith('.vsix'));
 if (vsixFiles.length === 0) throw new Error('No .vsix file generated');
 

@@ -23,29 +23,39 @@ export async function* handleRunRequest(
     session: AgentSession | null = null,
 ): AsyncIterable<AgentServerMessage> {
     const parsed = parseRunRequest(msg);
-    // kvGetBlob 请求 id — 与 conversationRuntime 的 blobCounter 相互独立。
-    // 用高位起始值避开后者(从 0 递增)的取值区间,防止 id 撞号。
+    // kvGetBlob request id — independent of conversationRuntime's blobCounter.
+
+    // Use the high starting value to avoid the latter (increasing from 0) value range to prevent ID collisions.
+
     let nextBlobRequestId = 900_000;
 
     try {
         const persistedCheckpoint = await getPersistedConversationCheckpoint(parsed.conversationId);
         if (persistedCheckpoint) {
-            // 客户端是 source of truth。sqlite checkpoint 仅用于 auto-summarize 持久化,
-            // 不用于覆盖客户端的 conversationState。
+            // The client is the source of truth. sqlite checkpoint is only used for auto-summarize persistence,
+
+            // Not used to override the client's conversationState.
+
             const clientSentHistory = parsed.historyBlobIds.length > 0;
 
             if (!clientSentHistory) {
-                // 客户端是 source of truth — 发空就用空, 不从 sqlite 恢复。
-                // 空 CS 场景: revert / 新会话。跨模型切换时客户端始终携带 history (日志实证)。
-                // sqlite checkpoint 保留不删, 仅用于 auto-summarize 和灾难恢复备份。
+                // The client is the source of truth - use empty when it is sent, and do not restore from sqlite.
+
+                // Empty CS scenario: revert / new session. The client always carries history (log evidence) when switching between models.
+
+                // SQLite checkpoint is retained and is only used for auto-summarize and disaster recovery backup.
+
                 logger.info({
                     conversationId: parsed.conversationId,
                     persistedBlobIds: persistedCheckpoint.rootBlobIds.length,
                 }, '[AGENT] empty conversationState with existing checkpoint — trusting client, skipping restore');
             } else {
-                // 客户端主动回传了历史 blob → 以客户端为 source of truth。
-                // 只在客户端未携带 tokenDetails 时补充一下 sqlite 里缓存的值, 避免上下文用量显示跳变。
-                // 注意: summaryArchiveIds 也不做 fallback, 因为客户端已经决定了本轮要带哪些 summary。
+                // The client actively returned the historical blob → using the client as the source of truth.
+
+                // Only add the value cached in SQLite when the client does not carry tokenDetails to avoid context usage display jumps.
+
+                // Note: summaryArchiveIds does not perform fallback, because the client has already decided which summary to bring in this round.
+
                 if (!parsed.historyTokenDetails) {
                     parsed.historyTokenDetails = persistedCheckpoint.tokenDetails;
                     logger.debug({
@@ -56,8 +66,10 @@ export async function* handleRunRequest(
             }
         }
 
-        // 预热: 将历史 blobs 从 DB 加载到内存缓存, 确保后续 generator 中 getCachedBlob 同步命中。
-        // 合并 historyBlobIds + extraContextEntries 的 blob 引用, 一次 warmup 避免多轮磁盘 IO。
+        // Warm-up: Load historical blobs from DB to the memory cache to ensure that getCachedBlob in the subsequent generator is hit synchronously.
+
+        // Merge the blob references of historyBlobIds + extraContextEntries to avoid multiple rounds of disk IO in one warmup.
+
         const extraContextBlobIds = collectExtraContextBlobIds(parsed);
         const blobsToWarmup = parsed.historyBlobIds.length > 0 || parsed.historyTurnBlobIds.length > 0 || extraContextBlobIds.length > 0
             ? [...parsed.historyBlobIds, ...parsed.historyTurnBlobIds, ...extraContextBlobIds]
@@ -66,15 +78,20 @@ export async function* handleRunRequest(
             await warmupBlobsAsync(blobsToWarmup);
         }
 
-        // Warmup 后做一次同步 resolve, 把 extraContextEntries 的 blobId → data 就地替换。
-        // 未命中的条目会保留 blobId, 后续 preamble 用 <extra_context_pending> 占位透出。
+        // After Warmup, do a synchronization resolve and replace the blobId → data of extraContextEntries in place.
+
+        // Missing entries will retain the blobId, and the subsequent preamble will be exposed using the <extra_context_pending> placeholder.
+
         if (extraContextBlobIds.length > 0) {
             resolveExtraContextBlobs(parsed);
         }
 
-        // Cursor 3.13+ ref_only: 四类稳定上下文分别位于客户端 transient blob。
-        // 严格串行取回可兼容旧客户端不回 getBlobResult.id 的行为；dual 模式在
-        // parseRunRequest 中不暴露这些引用，因此不会重复 fetch。
+        // Cursor 3.13+ ref_only: Four types of stable contexts are located in client-side transient blobs.
+
+        // Strict serial retrieval is compatible with the old client's behavior of not returning getBlobResult.id; dual mode is
+
+        // These references are not exposed in parseRunRequest, so the fetch is not repeated.
+
         if (parsed.rulesBlobId) {
             const rulesPart = yield* fetchRulesPart({
                 session,

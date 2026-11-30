@@ -11,7 +11,8 @@ import {
 
 type ReadOutputCase = 'content' | 'data' | 'dataBlobId' | 'contentBlobId';
 
-/** base64 / Uint8Array / Buffer → Uint8Array。protobuf bytes 经 toJson() 后变成 base64 string。 */
+/** base64 / Uint8Array / Buffer → Uint8Array。 protobuf bytes becomes base64 string after toJson(). */
+
 function toBytes(value: unknown): Uint8Array {
     if (value instanceof Uint8Array) return value;
     if (Buffer.isBuffer(value)) return new Uint8Array(value);

@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.ChatRequestEventService — 对话请求事件上报
+ * aiserver.v1.ChatRequestEventService — Reporting dialogue request events
+
  *
- * 1 方法:
- *   - SubmitChatRequestEvents (unary) — 提交对话请求事件 (延迟、模型、状态等)
+ * 1 method:
+
+ *   - SubmitChatRequestEvents (unary) — Submit chat request events (delay, model, state, etc.)
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

@@ -78,13 +78,16 @@ export async function* runToolCall(params: {
     allocateInteractionId: () => number;
     imageCollector?: LLMContentBlock[];
     readContext?: ReadContextState;
-    /** dynamic namespace 模式下 GetDynamicTools 需要的上下文 */
+    /**Context required by GetDynamicTools in dynamic namespace mode */
+
     mcpMetaTool?: ParsedRunRequest['mcpMetaTool'];
     supportsMcpAuth?: boolean;
     cursorDynamicTools?: CursorDynamicToolDefinition[];
-    /** Cursor agent projectDir;大 discovery 结果写入其 agent-tools 子目录。 */
+    /** Cursor agent projectDir; large discovery results are written to its agent-tools subdirectory. */
+
     projectDir?: string;
-    /** requestContext env.osVersion (`${platform} ${release}`, 工作区所在机器);决定溢写路径风格。 */
+    /** requestContext env.osVersion (`${platform} ${release}`, the machine where the workspace is located); determines the overflow path style. */
+
     osVersion?: string;
 }): AsyncGenerator<AgentServerMessage, void, void> {
     yield* runToolCallInner(params);
@@ -104,9 +107,12 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
     const modelCallId = `${params.conversationId}-${params.round}-${tc.callId.slice(-4)}`;
 
     if (resolvedTool.resolutionError) {
-        // 调用在进入生命周期前就被拒绝 —— 错误只会喂回 LLM,不落日志的话
-        // 服务端侧完全无痕。这里是所有拒绝路径的统一出口 (参数类型不合法、
-        // cursor namespace 未注册工具等),放这一条即可覆盖,不必逐分支补。
+        // The call is rejected before entering the life cycle - the error will only be fed back to LLM, if not logged
+
+        // Completely invisible on the server side. Here is the unified exit for all rejected paths (the parameter type is illegal,
+
+        // cursor namespace (unregistered tools, etc.), just put this one to cover it, there is no need to make up for it branch by branch.
+
         logger.warn({
             round: params.round,
             callId: tc.callId,
@@ -134,14 +140,21 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
         return;
     }
 
-    // sanitizedInput 兜底补全:
+    // sanitizedInput full complement:
+
     //
-    //   - taskToolCall: BYOK 模式下 SubAgent 必须继承主对话模型 (方案 A)。
-    //     即便 taskTool.ts 的 schema 已经移除 model 字段, 这里仍然无条件强制
-    //     覆盖 model / modelId —— 防御 LLM 记忆里残留的 "composer-2-fast" 等
-    //     官方 fallback 路由名通过 schema 之外的途径溜进来 (例如 LLM 在
-    //     arguments 里塞了非 schema 字段)。客户端侧 SubAgent 靠这个字段决定
-    //     走哪个模型, 错了就直接挂。
+    //   - taskToolCall: SubAgent in BYOK mode must inherit the main dialog model (Scenario A).
+
+    //     Even though the model field has been removed from the schema of taskTool.ts, it is still unconditionally enforced here.
+
+    //     Override model / modelId - to protect against "composer-2-fast" etc. remaining in LLM memory
+
+    //     The official fallback route name slips in through means other than the schema (for example, LLM in
+
+    //     arguments are stuffed with non-schema fields). The client-side SubAgent is determined by this field.
+
+    //     Whichever model you choose, if you make a mistake, just hang up.
+
     let sanitizedInput = resolvedTool.sanitizedInput;
     if (cursorToolType === 'taskToolCall') {
         const subagentType = (sanitizedInput.subagent_type ?? sanitizedInput.subagentType ?? 'explore') as string;
@@ -155,7 +168,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             currentModelId: params.currentModelId,
         });
     } catch (e) {
-        // server 端 buildArgs 失败（如文件读取/解析错误）→ 发送 proto error result，不发 exec
+        // Server-side buildArgs fails (such as file reading/parsing errors) → send proto error result instead of exec
+
         const errorMsg = e instanceof Error ? e.message : String(e);
         logger.warn({ tool: tc.name, callId: tc.callId, error: errorMsg }, '[TOOL] buildStartedArgs failed');
         const errorArgs = { path: String(sanitizedInput.path ?? sanitizedInput.target_notebook ?? '') };
@@ -172,8 +186,10 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
     }
 
     // editToolCall (Edit/Write/ApplyPatch/EditNotebook):
-    // 官方流程: editToolCallDelta → toolCallStarted → readArgs exec → server apply plan → writeArgs exec → toolCallCompleted。
-    // 文件内容以 Client readResult 为准，Server 不再用本地 fs 预计算。
+    // Official process: editToolCallDelta → toolCallStarted → readArgs exec → server apply plan → writeArgs exec → toolCallCompleted.
+
+    // The file content is subject to Client readResult, and Server no longer uses local fs to precompute.
+
     if (cursorToolType === 'editToolCall' && params.session) {
         let plan;
         try {
@@ -213,8 +229,10 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
 
     yield toolCallStarted(tc.callId, cursorToolType, startedArgs, modelCallId);
 
-    // communicateUpdateToolCall: 服务端自动完成 (不走 exec)
-    // 子代理通过此工具报告进度和最终摘要, 客户端从帧中提取 finalSummary
+    // communicateUpdateToolCall: automatically completed on the server side (without exec)
+
+    // The subagent reports progress and final summary through this tool, and the client extracts the finalSummary from the frame
+
     if (cursorToolType === 'communicateUpdateToolCall') {
         const currentStep = typeof startedArgs.currentStep === 'string' ? startedArgs.currentStep : '';
         const result = {
@@ -242,12 +260,17 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
         return;
     }
 
-    // awaitToolCall (AwaitShell): 按后台 job 注册表分流 shell / subagent。
-    //   - shell job  : readArgs 读取 {terminalsFolder}/{shellId}.txt 终端文件 (客户端默认通道)
+    // awaitToolCall (AwaitShell): Offload shell/subagent according to background job registry.
+
+    //   - shell job: readArgs reads {terminalsFolder}/{shellId}.txt terminal file (client default channel)
+
     //   - subagent job: subagentAwaitArgs (agentId + timeoutMs) → SubagentAwaitResult
-    // 路由依据是 launch 时登记的 kind,不靠猜路径前缀。
-    // 核实: cursor-agent-exec(执行侧)只消费 server 下发的 exec 通道, 路由决定在 server 侧
-    //       (客户端 forceServerSideSubagent / enableAwaitForSubagents, main.unminify.js:~834450)。
+    // Routing is based on the kind registered during launch, and does not rely on guessing the path prefix.
+
+    // Verification: cursor-agent-exec (execution side) only consumes the exec channel issued by the server, and the routing decision is made on the server side
+
+    //       (client forceServerSideSubagent / enableAwaitForSubagents, main.unminify.js:~834450).
+
     if (cursorToolType === 'awaitToolCall' && params.session) {
         const taskId = str(sanitizedInput.task_id ?? sanitizedInput.taskId);
         const job = taskId ? getBackgroundJob(params.session, taskId) : undefined;
@@ -258,7 +281,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
                 : 30000;
 
         if (job?.kind === 'subagent') {
-            // subagent: 走专用 subagentAwaitArgs 通道。
+            // subagent: Take the dedicated subagentAwaitArgs channel.
+
             const args = {
                 agentId: job.agentId ?? taskId,
                 timeoutMs: blockUntilMs,
@@ -282,8 +306,10 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             return;
         }
 
-        // shell job (或未登记的 task_id, 保守按 shell 终端文件处理): readArgs 读终端文件。
-        // 路径: {terminalsFolder}/{shellId}.txt。terminalsFolder 取注册表登记值或 session 兜底。
+        // Shell job (or unregistered task_id, conservatively handled as shell terminal file): readArgs reads the terminal file.
+
+        // Path: {terminalsFolder}/{shellId}.txt. terminalsFolder gets the registry registration value or session.
+
         const terminalsFolder = job?.terminalsFolder ?? params.session.terminalsFolder;
         const shellId = job?.shellId !== undefined ? String(job.shellId) : taskId;
         const path = terminalsFolder && shellId
@@ -325,7 +351,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
                 currentModelId: execModelId,
             });
         } catch (e) {
-            // server 端 buildExecArgs 失败 → 发送 error result
+            // Server-side buildExecArgs fails → send error result
+
             const errorMsg = e instanceof Error ? e.message : String(e);
             logger.warn({ tool: tc.name, callId: tc.callId, error: errorMsg }, '[TOOL] buildExecArgs failed');
             const errorResult = { result: { case: 'error', value: { message: errorMsg } } };
@@ -381,15 +408,22 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
         return;
     }
 
-    // ── GetDynamicTools: 服务端自执行的 discovery meta 工具 ──
+    // ── GetDynamicTools: Server-side self-executed discovery meta tool ──
+
     //
-    // 不经客户端 exec 通道产出结果 —— 服务端自己经 mcpStateExecArgs 向客户端
-    // 取回完整 schema、渲染成 JSON 后直接喂回 LLM。
+    // Output results without going through the client exec channel - the server itself passes mcpStateExecArgs to the client
+
+    // Retrieve the complete schema, render it into JSON and feed it directly back to LLM.
+
     //
-    // 1:1 复刻官方行为 (analysis/mcp-dynamic-tools.md §4.5):
-    //   - server_identifiers: 带 namespace 的查询传具体 server;
-    //     跨 namespace search/catalog 传空数组(= 要全部)
-    //   - 不做缓存: 官方实测同轮 4 次查询发了 4 次 mcpStateExecArgs
+    // 1:1 replica of official behavior (analysis/mcp-dynamic-tools.md §4.5):
+
+    //   - server_identifiers: query with namespace passes the specific server;
+
+    //     Pass empty array across namespace search/catalog (= want all)
+
+    //   - No caching: According to the official test, mcpStateExecArgs was sent 4 times for 4 queries in the same round.
+
     if (cursorToolType === 'getMcpToolsToolCall') {
         const query = parseDynamicToolsQuery(sanitizedInput);
 
@@ -479,7 +513,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
                 projectDir: params.projectDir,
                 osVersion: params.osVersion,
             });
-            // 大结果由客户端 agent-exec 写入工作区所在机器 (官方同一 write 执行器);失败按官方行为降级为内联
+            // Large results are written to the machine where the workspace is located by client agent-exec (officially the same write executor); failure is downgraded to inline according to the official behavior
+
             let content = serialized.content;
             let outputFilePath: string | undefined;
             if (serialized.spill) {
@@ -594,7 +629,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
     }
 
     if (cursorToolType === 'webFetchToolCall') {
-        // Phase 1: 审批（skipApproval=true 表示客户端自动批准，但仍需走交互握手）
+        // Phase 1: Approval (skipApproval=true means the client automatically approves, but an interactive handshake is still required)
+
         let approved = true
         let rejectionResult: ToolResultEnvelope | undefined
         if (params.session) {
@@ -611,7 +647,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             }
         }
 
-        // Phase 2: 异步执行
+        // Phase 2: Asynchronous execution
+
         let rawToolResult: ToolResultEnvelope
         if (approved) {
             try {
@@ -626,7 +663,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             rawToolResult = rejectionResult!
         }
 
-        // Phase 3: 结果封装
+        // Phase 3: Result encapsulation
+
         const finalized = finalizeToolCall({
             roundContext: params.roundContext,
             messages: params.messages,
@@ -642,7 +680,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
         return
     }
 
-    // createPlanToolCall: 交互握手 (CreatePlanRequestQuery → CreatePlanRequestResponse)
+    // createPlanToolCall: interactive handshake (CreatePlanRequestQuery → CreatePlanRequestResponse)
+
     if (cursorToolType === 'createPlanToolCall' && params.session) {
         yield* finalizeInteractionTool({
             session: params.session,
@@ -655,7 +694,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             expectedResponseCase: 'createPlanRequestResponse',
             buildRawToolResult: (interactionResponse) => {
                 const resp = interactionResponse as Record<string, unknown> | undefined;
-                // interactionResponse 结构: { id, createPlanRequestResponse: { result: { success:{}, planUri } } }
+                // interactionResponse structure: { id, createPlanRequestResponse: { result: { success:{}, planUri } } }
+
                 const inner = resp?.createPlanRequestResponse as Record<string, unknown> | undefined;
                 const result = inner?.result as Record<string, unknown> | undefined;
                 if (result?.success !== undefined) {
@@ -678,11 +718,14 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
         return;
     }
 
-    // switchModeToolCall: 交互握手 (switchModeRequestQuery → switchModeRequestResponse)
-    // 抓包实证 (GPT.jsonl idx=27/6):
+    // switchModeToolCall: interactive handshake (switchModeRequestQuery → switchModeRequestResponse)
+
+    // Packet capture evidence (GPT.jsonl idx=27/6):
+
     //   Server → Client: interactionQuery { switchModeRequestQuery { args { targetModeId, explanation, toolCallId } } }
     //   Client → Server: interactionResponse { switchModeRequestResponse { approved {} } }
-    // 用户批准后才真正切换模式。
+    // The mode is actually switched only after the user approves it.
+
     if (cursorToolType === 'switchModeToolCall' && params.session) {
         yield* finalizeInteractionTool({
             session: params.session,
@@ -695,7 +738,8 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             expectedResponseCase: 'switchModeRequestResponse',
             buildRawToolResult: (interactionResponse) => {
                 const resp = interactionResponse as Record<string, unknown> | undefined;
-                // interactionResponse 结构: { id, switchModeRequestResponse: { approved:{} } }
+                // interactionResponse structure: { id, switchModeRequestResponse: { approved:{} } }
+
                 const inner = resp?.switchModeRequestResponse as Record<string, unknown> | undefined;
                 if (inner?.approved) {
                     const targetModeId = typeof sanitizedInput.target_mode_id === 'string'
@@ -733,9 +777,11 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
     yield finalized.frame;
 }
 
-// ── Task 并发支持 ──
+// ──Task concurrency support──
 
-/** Phase 1: 发送 toolCallStarted + execMessage，不等待结果 */
+
+/** Phase 1: Send toolCallStarted + execMessage without waiting for the result */
+
 export async function* launchTaskTool(params: {
     toolCall: ToolCallInfo;
     availableMcpTools: AvailableMcpTool[];
@@ -744,7 +790,8 @@ export async function* launchTaskTool(params: {
     subagentModelOverrides?: SubagentModelOverride[];
     round: number;
     allocateExecMessageId: () => number;
-    /** cursor namespace 已注册的内置工具 —— Task 经 CallDynamicTool 进来时据此解包 */
+    /** cursor namespace Registered built-in tools - Task is unpacked accordingly when it comes in via CallDynamicTool */
+
     cursorDynamicTools?: AvailableDynamicBuiltinTool[];
 }): AsyncGenerator<AgentServerMessage, TaskLaunchContext | null, void> {
     const tc = params.toolCall;
@@ -755,8 +802,10 @@ export async function* launchTaskTool(params: {
         params.cursorDynamicTools,
     );
     const cursorToolType = resolvedTool.cursorToolType;
-    // tc.name 是 LLM 侧名字 (dynamic 模式下为 CallDynamicTool),只用于结果回喂;
-    // args 构建必须用解包后的执行侧名字,否则会走到 McpArgs 的 builder 上。
+    // tc.name is the LLM side name (CallDynamicTool in dynamic mode), which is only used for result feedback;
+
+    // The args construction must use the unpacked execution side name, otherwise it will go to the builder of McpArgs.
+
     const executionToolName = resolvedTool.effectiveToolName ?? tc.name;
     const modelCallId = `${params.conversationId}-${params.round}-${tc.callId.slice(-4)}`;
 
@@ -812,7 +861,8 @@ export async function* launchTaskTool(params: {
     return { tc, execMessageId, modelCallId, startedArgs, sanitizedInput, cursorToolType };
 }
 
-/** Phase 3: 并发 await 全部 Task 结果，生成 completedFrame */
+/** Phase 3: Concurrently await all Task results and generate completedFrame */
+
 export function finalizeTaskResult(
     ctx: TaskLaunchContext,
     execResult: Record<string, unknown> | null,
@@ -832,8 +882,10 @@ export function finalizeTaskResult(
             finalMsgLen: typeof success?.finalMessage === 'string' ? success.finalMessage.length : 0,
         }, '[TOOL] task exec result received');
 
-        // subagent 转后台 (SubagentSuccess.background_reason != 0): 登记后台 job,
-        // 供后续 AwaitShell(task_id=agentId) 走 subagentAwaitArgs 通道轮询。
+        // Subagent transfers to background (SubagentSuccess.background_reason != 0): Register background job,
+
+        // For subsequent AwaitShell(task_id=agentId) polling through the subagentAwaitArgs channel.
+
         if (session && success && typeof success.agentId === 'string') {
             const reason = success.backgroundReason;
             const isBg = (typeof reason === 'number' && reason !== 0)

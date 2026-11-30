@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.WebProfilingService — Web 端性能剖析上报
+ * aiserver.v1.WebProfilingService — Web-side performance analysis reporting
+
  *
- * 1 方法:
- *   - SubmitInteractionWindow (unary) — 提交交互窗口性能数据
+ * 1 method:
+
+ *   - SubmitInteractionWindow (unary) — Submit interaction window performance data
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

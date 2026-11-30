@@ -1,39 +1,58 @@
 /**
- * Agent Session 管理
+ * Agent session management
+
  *
- * SSE 降级模式下，Client 通过两个独立通道通信:
- *   - BidiAppend (unary) — 发送 AgentClientMessage (data=base64 proto)
- *   - RunSSE (server_streaming) — 接收 AgentServerMessage 流
+ * In SSE degraded mode, Client communicates through two independent channels:
+
+ *   - BidiAppend (unary) — Send AgentClientMessage (data=base64 proto)
+
+ *   - RunSSE (server_streaming) — receives AgentServerMessage stream
+
  *
- * 两者通过 requestId 关联。Session 维护一个 per-requestId 的消息队列，
- * BidiAppend 写入消息，RunSSE 消费消息并驱动 LLM 调用。
+ * The two are related through requestId. Session maintains a per-requestId message queue,
+
+ * BidiAppend writes the message and RunSSE consumes the message and drives the LLM call.
+
  */
 import { fromBinary, toJson } from '@bufbuild/protobuf';
 import { AgentClientMessageSchema } from '../../gen/agent_v1_pb';
 import { logger } from '../../logger';
 
 /**
- * 后台 job 登记项。
+ * Background job registration item.
+
  *
- * Shell 转后台(ShellStreamBackgrounded)与 Subagent 转后台(SubagentSuccess.backgroundReason)后,
- * LLM 会在后续轮次调用 AwaitShell(task_id=...) 轮询其状态。AwaitShell 需要据 task_id 区分:
- *   - shell  : 走 readArgs 通道, 读取 {terminalsFolder}/{shellId}.txt 终端文件
- *   - subagent: 走 subagentAwaitArgs 通道 (agentId)
- * 因此必须在转后台时按 task_id 登记 kind + 路由所需信息。
+ * After Shell transfers to the background (ShellStreamBackgrounded) and Subagent transfers to the background (SubagentSuccess.backgroundReason),
+
+ * LLM will call AwaitShell(task_id=...) on subsequent rounds to poll its status. AwaitShell needs to be distinguished according to task_id:
+
+ *   - shell: use the readArgs channel to read the {terminalsFolder}/{shellId}.txt terminal file
+
+ *   - subagent: go to subagentAwaitArgs channel (agentId)
+
+ * Therefore, the information required for kind + routing must be registered according to task_id when transferring to the background.
+
  *
- * 作用域选择: 后台 shell 的 AwaitShell 轮询发生在 **同一个 agent run** 的后续工具调用里,
- * 与转后台事件共享同一 requestId/session(handleConversationRun 单次调用贯穿全部 round)。
- * 故注册表挂在 session 上, 而非全局 Map。
+ * Scope selection: AwaitShell polling of the background shell occurs in subsequent tool calls of the same agent run,
+
+ * Shares the same requestId/session (handleConversationRun single call throughout the entire round) with the transfer background event.
+
+ * Therefore, the registry is hung on the session, not the global Map.
+
  */
 export interface BackgroundJob {
     kind: 'shell' | 'subagent';
-    /** shell job: 执行侧回报的 shell_id (AwaitShell 的 task_id) */
+    /** shell job: shell_id reported by the execution side (task_id of AwaitShell) */
+
     shellId?: number;
-    /** subagent job: SubagentSuccess.agentId (AwaitShell 的 task_id) */
+    /** subagent job: SubagentSuccess.agentId (AwaitShell's task_id) */
+
     agentId?: string;
-    /** shell job: 终端输出文件所在目录 (env.terminalsFolder), 文件为 {terminalsFolder}/{shellId}.txt */
+    /** shell job: The directory where the terminal output file is located (env.terminalsFolder), the file is {terminalsFolder}/{shellId}.txt */
+
     terminalsFolder?: string;
-    /** subagent job: transcript 文件路径 (SubagentSuccess.transcriptPath), 供日志/降级使用 */
+    /** subagent job: transcript file path (SubagentSuccess.transcriptPath), for logging/downgrade use */
+
     transcriptPath?: string;
     command?: string;
 }
@@ -41,28 +60,40 @@ export interface BackgroundJob {
 export interface AgentSession {
     requestId: string;
     messages: Array<Record<string, unknown>>;
-    /** @deprecated 保留向后兼容，新代码使用 listeners */
+    /** @deprecated retains backward compatibility, new code uses listeners */
+
     notify: (() => void) | null;
     listeners: Set<() => void>;
     closed: boolean;
     /**
-     * 后台 job 注册表 (key = task_id 字符串形式: shell 用 shellId, subagent 用 agentId)。
-     * 转后台时登记, AwaitShell 据此分流 readArgs / subagentAwaitArgs。
+     * Background job registry (key = task_id string format: shell uses shellId, subagent uses agentId).
+
+     * Registered when transferring to the background, AwaitShell will divert readArgs / subagentAwaitArgs accordingly.
+
      */
     backgroundJobs: Map<string, BackgroundJob>;
-    /** env.terminalsFolder — 用于构造后台 shell 的终端文件路径 {terminalsFolder}/{shellId}.txt */
+    /** env.terminalsFolder — Terminal file path {terminalsFolder}/{shellId}.txt used to construct the background shell */
+
     terminalsFolder?: string;
     /**
-     * 客户端 cancelAction 携带的 reason;一经设置即表示本 run 已被客户端中断。
+     * The reason carried by the client's cancelAction; once set, it means that this run has been interrupted by the client.
+
      *
-     * 客户端中断当前生成 (点停止、提交新消息抢占、steer 降级后升级为 interrupt)
-     * 时,ControlledConversationActionManager.abort() 会往同一条 BiDi 客户端流
-     * 发 ConversationAction{cancelAction},随后才本地 abort。这是服务端唯一能
-     * 感知"该停了"的信号 —— 不消费它,旧 run 会一直跑到 LLM 流自然结束,
-     * 表现为"发新消息时前一条没有被终止"。
+     * The client interrupts the current generation (click to stop, submit new message to preempt, upgrade to interrupt after the steward is downgraded)
+
+     * When, ControlledConversationActionManager.abort() will flow to the same BiDi client
+
+     * Send ConversationAction{cancelAction}, and then abort locally. This is the only way the server can
+
+     * Sense the signal "it's time to stop" - if you don't consume it, the old run will run until the LLM flow ends naturally.
+
+     * The performance is "when sending a new message, the previous one has not been terminated".
+
      *
-     * 与 closed 的区别: closed 是传输层断开,cancelled 是应用层中断,
-     * 后者到达时连接仍然活着(客户端还要用它接收后续帧)。
+     * The difference with closed: closed means the transport layer is disconnected, canceled means the application layer is interrupted.
+
+     * The latter arrives while the connection is still alive (the client still needs it to receive subsequent frames).
+
      */
     cancelledReason?: string;
 }
@@ -79,10 +110,13 @@ export function createEphemeralSession(requestId: string): AgentSession {
 }
 
 /**
- * 判定一条 AgentClientMessage 是否为 steer 的运行中上下文注入。
+ * Determine whether an AgentClientMessage is injected into steer's running context.
+
  *
- * injectContextAction 与 userMessageAction / cancelAction 平级挂在
- * ConversationAction 上,走同一条 BiDi 客户端流发来。
+ * injectContextAction is hung at the same level as userMessageAction / cancelAction
+
+ * On ConversationAction, send it via the same BiDi client stream.
+
  */
 function isContextInjection(json: Record<string, unknown>): boolean {
     const action = json.conversationAction as Record<string, unknown> | undefined;
@@ -90,14 +124,20 @@ function isContextInjection(json: Record<string, unknown>): boolean {
 }
 
 /**
- * 判定一条 AgentClientMessage 是否为客户端中断信号,并取出 reason。
+ * Determine whether an AgentClientMessage is a client interrupt signal and take out the reason.
+
  *
- * 判据是 cancelAction 存不存在,不是 reason 有没有值 —— proto3 里空字符串
- * 与缺省不可区分,而客户端确实可能发不带 reason 的中断。
+ * The criterion is whether cancelAction exists, not whether reason has a value - the empty string in proto3
+
+ * It is indistinguishable from the default, and the client may indeed send an interrupt without reason.
+
  *
- * 实测 reason (3.17.19):
- *   "new_message_submitted"    submitChatMaybeAbortCurrent,提交新消息抢占当前生成
- *   "user_stopped_generation"  用户点停止按钮
+ * Measured reason (3.17.19):
+
+ *   "new_message_submitted" submitChatMaybeAbortCurrent, submit a new message to preempt the current generation
+
+ *   "user_stopped_generation" The user clicks the stop button
+
  */
 function extractCancelReason(json: Record<string, unknown>): string | undefined {
     const action = json.conversationAction as Record<string, unknown> | undefined;
@@ -109,18 +149,28 @@ function extractCancelReason(json: Record<string, unknown>): string | undefined 
 }
 
 /**
- * 消息入队的统一入口。两条上行通道 (bidi 的 pushSessionMessage、SSE 降级的
- * appendMessage) 都经过这里,保证不论客户端走哪条路都是同一套处理。
+ * A unified entrance for message enqueue. Two upstream channels (bidi's pushSessionMessage, SSE degraded
+
+ * appendMessage) all go through here, ensuring that no matter which way the client takes, it will be processed in the same way.
+
  *
- * 三类去向:
- *   injectContextAction — 丢弃 (见下)
- *   cancelAction        — 记为中断信号
- *   其余                — 进 messages 供 waitForMessageMatching 消费
+ * Three types of destinations:
+
+ *   injectContextAction — discard (see below)
+
+ *   cancelAction — marked as an interrupt signal
+
+ *   The rest — into messages for consumption by waitForMessageMatching
+
  *
- * 丢弃注入的理由: 我们不支持运行中注入,而客户端对"服务端没有应答"本就有兜底 ——
- * run 结束时 reconcileSteerItemsWhenIdle 会撤掉乐观气泡、把消息退回队列,
- * 随后 tryDispatchNextQueueItem 自动发出,消息不会丢。但它没有任何
- * waitForMessageMatching 的 predicate 会匹配,留在 messages 里只会无限堆积。
+ * Reason for discarding injection: We do not support running injection, and the client is already aware of "no response from the server"——
+
+ * At the end of the run, reconcileSteerItemsWhenIdle will remove the optimistic bubble and return the message to the queue.
+
+ * Then tryDispatchNextQueueItem is automatically issued and the message will not be lost. but it doesn't have any
+
+ * The predicate of waitForMessageMatching will match, leaving messages will only accumulate infinitely.
+
  */
 function ingestSessionMessage(session: AgentSession, json: Record<string, unknown>): void {
     if (isContextInjection(json)) {
@@ -129,7 +179,8 @@ function ingestSessionMessage(session: AgentSession, json: Record<string, unknow
     }
     const cancelReason = extractCancelReason(json);
     if (cancelReason !== undefined) {
-        // 只认第一次 —— 客户端可能重复发,reason 以最先到达的为准
+        // Only recognize the first time - the client may send it repeatedly, the reason is the one that arrives first.
+
         if (session.cancelledReason === undefined) {
             session.cancelledReason = cancelReason;
             logger.info({ requestId: session.requestId, reason: cancelReason }, '[CANCEL] client cancelled the run');
@@ -141,18 +192,21 @@ function ingestSessionMessage(session: AgentSession, json: Record<string, unknow
     notifyAll(session);
 }
 
-/** 客户端是否已中断本 run。 */
+/** Whether the client has interrupted this run. */
+
 export function isSessionCancelled(session: AgentSession): boolean {
     return session.cancelledReason !== undefined;
 }
 
-/** 登记一个后台 job, 供后续 AwaitShell 分流。key = task_id 字符串形式。 */
+/** Register a background job for subsequent AwaitShell offloading. key = task_id string form. */
+
 export function registerBackgroundJob(session: AgentSession, taskId: string, job: BackgroundJob): void {
     session.backgroundJobs.set(taskId, job);
     logger.info({ requestId: session.requestId, taskId, kind: job.kind }, '[SESSION] background job registered');
 }
 
-/** 按 task_id 查找已登记的后台 job。 */
+/** Search registered background jobs by task_id. */
+
 export function getBackgroundJob(session: AgentSession, taskId: string): BackgroundJob | undefined {
     return session.backgroundJobs.get(taskId);
 }
@@ -176,7 +230,8 @@ const sessions = new Map<string, AgentSession>();
 export function getOrCreateSession(requestId: string): AgentSession {
     let session = sessions.get(requestId);
     if (!session) {
-        // 复用 createEphemeralSession —— 两处各自写字面量时,新增字段容易只补一处
+        // Reuse createEphemeralSession - when writing literals in two places, it is easy to add new fields in only one place
+
         session = createEphemeralSession(requestId);
         sessions.set(requestId, session);
         logger.debug({ requestId }, '[SESSION] created');
@@ -184,11 +239,13 @@ export function getOrCreateSession(requestId: string): AgentSession {
     return session;
 }
 
-/** BidiAppend 调用时，将消息推入 session 队列 (支持 hex string 与 binary Uint8Array) */
+/** When BidiAppend is called, push the message into the session queue (supports hex string and binary Uint8Array) */
+
 export function appendMessage(requestId: string, data: string | Uint8Array): void {
     const session = getOrCreateSession(requestId);
 
-    // data 可为 hex string (旧版 Cursor) 或 Uint8Array (Cursor 3.30.8+ dataBinary)
+    // data can be hex string (old Cursor) or Uint8Array (Cursor 3.30.8+ dataBinary)
+
     try {
         const bytes = typeof data === 'string'
             ? Buffer.from(data, 'hex')
@@ -205,7 +262,8 @@ export function appendMessage(requestId: string, data: string | Uint8Array): voi
     }
 }
 
-/** 等待下一条消息（任意类型） */
+/** Wait for the next message (any type) */
+
 export async function waitForMessage(
     session: AgentSession,
     timeoutMs: number | null = 30_000,
@@ -214,24 +272,31 @@ export async function waitForMessage(
 }
 
 /**
- * 等待匹配特定条件的消息
+ * Wait for messages matching specific criteria
+
  *
- * 不匹配的消息会被跳过（留在队列中供后续消费）。
- * 用于在 tool call 场景下等待 execClientMessage，
- * 而不被 kvClientMessage/clientHeartbeat 干扰。
+ * Unmatched messages are skipped (remained in the queue for subsequent consumption).
+
+ * Used to wait for execClientMessage in tool call scenario,
+
+ * without being interfered by kvClientMessage/clientHeartbeat.
+
  */
 export async function waitForMessageMatching(
     session: AgentSession,
     predicate: (msg: Record<string, unknown>) => boolean,
     timeoutMs: number | null = 30_000,
 ): Promise<Record<string, unknown> | null> {
-    // 先检查队列中是否已有匹配消息
+    // First check if there is a matching message in the queue
+
     const idx = session.messages.findIndex(predicate);
     if (idx >= 0) {
         return session.messages.splice(idx, 1)[0];
     }
-    // cancelled 与 closed 同样立即结束等待 —— 调用方 (wait.ts) 据
-    // session.cancelledReason 区分二者,把前者转成 AgentRunAbortedError
+    // canceled and closed also end waiting immediately - the caller (wait.ts) data
+
+    // session.cancelledReason distinguishes between the two and converts the former into AgentRunAbortedError
+
     if (session.closed || session.cancelledReason !== undefined) return null;
 
     return new Promise<Record<string, unknown> | null>((resolve) => {

@@ -1,13 +1,19 @@
 /**
- * aiserver.v1.GitIndexService — Git 索引服务
+ * aiserver.v1.GitIndexService — Git index service
+
  *
- * 6 方法:
- *   - GitIndexExchange, GitIndexRepoStatus — Git 索引交换/状态
- *   - GitIndexPushChanges, GitIndexGetTrackedRepos — 推送变更/获取跟踪仓库
- *   - GitIndexRegisterRepos, GitIndexUnregisterRepos — 注册/注销仓库
+ * 6 methods:
+
+ *   - GitIndexExchange, GitIndexRepoStatus — Git index exchange/status
+
+ *   - GitIndexPushChanges, GitIndexGetTrackedRepos — push changes/get tracked repositories
+
+ *   - GitIndexRegisterRepos, GitIndexUnregisterRepos — Register/unregister the warehouse
+
  *
  * Transport: repoTransport (repoBackendUrl, repo42.cursor.sh)
- *   不经过 api2，BYOK 不拦截。注册为 fallback。
+ *   Without going through api2, BYOK does not intercept. Register as fallback.
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { GitIndexService } from '../../gen/aiserver_v1_pb';

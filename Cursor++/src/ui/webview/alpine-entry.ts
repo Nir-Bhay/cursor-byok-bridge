@@ -1,4 +1,5 @@
-/** Webview 入口 — Alpine.js 初始化 */
+/** Webview entry — Alpine.js initialization */
+
 import type { Alpine as AlpineType } from 'alpinejs'
 import Alpine from 'alpinejs'
 import { initApp } from './app'

@@ -11,8 +11,10 @@ interface ObservedRoundState {
 }
 
 /**
- * 复刻当前 conversationRuntime.ts 的 assistant block 累积行为，
- * 用日志里的 round-6 事件流来观察修复后代码会生成什么。
+ * Replicate the cumulative behavior of assistant block in current conversationRuntime.ts,
+
+ * Use the round-6 event stream in the log to see what the fixed code generates.
+
  */
 function flushPendingAssistantPrefix(state: ObservedRoundState): void {
   if (state.currentThinking) {
@@ -84,9 +86,12 @@ function replayAssistantRound(events: LLMStreamEvent[]): ObservedRoundState {
 }
 
 /**
- * 按 Anthropic 官方 tool-use contract 做本地校验：
- * assistant 一旦进入 tool_use，下一条 user message 应立即提供对应 tool_result，
- * 而 assistant message 内 tool_use 后不应再夹普通 text block。
+ * Do local verification according to Anthropic official tool-use contract:
+
+ * Once the assistant enters tool_use, the next user message should immediately provide the corresponding tool_result.
+
+ * There should be no ordinary text block after tool_use in the assistant message.
+
  */
 function assertAnthropicToolContract(messages: LLMMessage[]): void {
   for (let index = 0; index < messages.length; index++) {
@@ -121,9 +126,9 @@ function assertAnthropicToolContract(messages: LLMMessage[]): void {
 
 function buildRoundSixLikeEvents(): LLMStreamEvent[] {
   return [
-    { type: 'text_delta', text: '让我' },
-    { type: 'text_delta', text: '检查是否有类似 program.md 的文档或者查看你' },
-    { type: 'text_delta', text: '提到的上下文。' },
+    { type: 'text_delta', text: 'let me' },
+    { type: 'text_delta', text: 'Check if there is a document like program.md or see if you' },
+    { type: 'text_delta', text: 'the context mentioned.' },
     { type: 'tool_use_start', id: 'toolu_01Jc7bGdLN6XGEZnoD4KBd7H', name: 'Grep' },
     { type: 'tool_use_delta', id: 'toolu_01Jc7bGdLN6XGEZnoD4KBd7H', input: '{"pattern":"gpu3|GPU.?3"' },
     { type: 'tool_use_delta', id: 'toolu_01Jc7bGdLN6XGEZnoD4KBd7H', input: ',"path":"d:\\NIPS2026"}' },

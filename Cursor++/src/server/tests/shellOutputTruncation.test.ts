@@ -2,11 +2,15 @@ import { expect, it } from 'vitest'
 import { buildShellToolResult, buildToolResultText } from '../handlers/agent/toolResults'
 
 /**
- * Shell 输出截断 — 对齐 cursor-agent-exec 的 `co` 累加器 (ao = 1e4, 两侧各 5000)。
+ * Shell output truncation — align cursor-agent-exec's `co` accumulator (ao = 1e4, 5000 on either side).
+
  *
- * 官方语义:
- *   合并输出 <= 10000  → interleaved_output 全文, 不填截断字段
- *   合并输出 >  10000  → interleaved_output 置空, 填 output_head/output_tail/elided_chars
+ * Official semantics:
+
+ *   Merge output <= 10000 → interleaved_output full text, do not fill in the truncation field
+
+ *   Combined output > 10000 → leave interleaved_output blank, fill in output_head/output_tail/elided_chars
+
  */
 
 function shellInput() {
@@ -27,7 +31,8 @@ it('keeps full output and omits truncation fields when combined output is within
 })
 
 it('emits head/tail/elided and clears interleaved output beyond threshold', () => {
-  // 合并 20000 字符: head 取前 5000(全 A), tail 取后 5000(全 B)
+  // Combine 20000 characters: head takes the first 5000 (all A), tail takes the last 5000 (all B)
+
   const stdout = 'A'.repeat(10000)
   const stderr = 'B'.repeat(10000)
 
@@ -39,7 +44,8 @@ it('emits head/tail/elided and clears interleaved output beyond threshold', () =
   expect(value.outputHead).toBe('A'.repeat(5000))
   expect(value.outputTail).toBe('B'.repeat(5000))
   expect(value.elidedChars).toBe(10000) // 20000 - 10000
-  // stdout/stderr 仍保留原文 (官方各自上限 1MB)
+  // stdout/stderr still retain the original text (the official upper limit of each is 1MB)
+
   expect(value.stdout).toBe(stdout)
   expect(value.stderr).toBe(stderr)
 })
@@ -52,13 +58,15 @@ it('renders head + elision marker + tail in tool result text, preserving the tai
   const text = buildToolResultText('shellToolCall', envelope, shellInput())
 
   expect(text).toContain('HEAD_MARKER')
-  // 关键: 尾部必须保留 —— 朴素头部截断会把编译/测试报错丢掉
+  // Key: The tail must be retained - simple header truncation will discard compilation/test errors
+
   expect(text).toContain('TAIL_MARKER')
   expect(text).toMatch(/chars elided/)
 })
 
 it('passes client-provided truncation fields through normalization', () => {
-  // 客户端直接回完整 ShellResult 的路径 (后台 shell / AwaitShell)
+  // The client directly returns the path of the complete ShellResult (background shell / AwaitShell)
+
   const raw = {
     result: {
       case: 'success',

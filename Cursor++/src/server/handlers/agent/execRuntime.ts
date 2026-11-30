@@ -18,7 +18,8 @@ import {
 } from './wait';
 
 /**
- * 归一化 ShellBackgroundReason(toJson 后可能是 enum 字符串名或数字)。
+ * Normalized ShellBackgroundReason (toJson may be followed by an enum string name or number).
+
  * 0=UNSPECIFIED, 1=TIMEOUT, 2=USER_REQUEST (gen: agent.v1.ShellBackgroundReason)。
  */
 function normalizeShellBackgroundReason(value: unknown): number | undefined {
@@ -98,9 +99,12 @@ export async function* finalizeExecTool(params: {
                     done = true;
                 }
                 if (ss?.backgrounded) {
-                    // 命令转后台 (ShellStreamBackgrounded)。执行侧主导转后台,server 是接收方:
-                    // 提取 shellId/pid/msToWait/reason, 登记后台 job 供后续 AwaitShell 分流,
-                    // 并据此构造"已转后台"结果(而非误把片段输出当 exitCode=0 成功)。
+                    // Command goes to background (ShellStreamBackgrounded). The execution side leads to the background, and the server is the receiver:
+
+                    // Extract shellId/pid/msToWait/reason, register the background job for subsequent AwaitShell offloading,
+
+                    // And construct the "transferred to background" result based on this (instead of mistakenly outputting the fragment as exitCode=0 success).
+
                     const bg = ss.backgrounded as Record<string, unknown>;
                     const shellId = typeof bg.shellId === 'number' ? bg.shellId : Number(bg.shellId);
                     const pid = typeof bg.pid === 'number' ? bg.pid : undefined;

@@ -1,15 +1,24 @@
 /**
- * Cursor++ 侧边栏面板 — Server 控制 + Provider 配置
+ * Cursor++ Sidebar Panel - Server Control + Provider Configuration
+
  *
- * 渲染策略:
- *   - Hono JSX 生成带 Alpine 指令的静态 HTML (extension host 侧, 一次性)
- *   - dist/webview.js (Alpine.js + store) 内联注入, 接管所有交互
- *   - 通过 postMessage 与 extension host 双向通信
+ * Rendering strategy:
+
+ *   - Hono JSX generates static HTML with Alpine directives (extension host side, one-time)
+
+ *   - dist/webview.js (Alpine.js + store) inline injection, taking over all interactions
+
+ *   - Two-way communication with extension host through postMessage
+
  *
- * Provider 机制:
- *   - 数据源: ~/.ccursor/providers.json (通过 providersStore)
- *   - Alpine store 管理 drafts / expanded / autocomplete 等 UI 状态
- *   - 所有表单交互由 Alpine 响应式处理, 无 innerHTML 重写
+ * Provider mechanism:
+
+ *   - Data source: ~/.ccursor/providers.json (via providersStore)
+
+ *   - Alpine store manages UI status such as drafts / expanded / autocomplete etc.
+
+ *   - All form interactions are handled responsively by Alpine, without innerHTML rewriting
+
  */
 import type { ProviderEntry } from '../server/data/defaults'
 import { readFileSync } from 'node:fs'
@@ -28,7 +37,8 @@ const RE_TRAILING_SLASH = /\/+$/
 function getWebviewJs(extensionPath: string): string {
   if (!webviewJsCache) {
     const raw = readFileSync(join(extensionPath, 'dist', 'webview.js'), 'utf-8')
-    // 内联 <script> 安全转义: </script> 和 <!-- 会被 HTML 解析器截断
+    // Inline <script> safe escapes: </script> and <!-- will be truncated by HTML parsers
+
     webviewJsCache = raw.replaceAll('</script>', '<\\/script>').replaceAll('<!--', '<\\!--')
   }
   return webviewJsCache
@@ -51,7 +61,8 @@ export class PanelProvider implements vscode.WebviewViewProvider {
 
     const webviewJs = getWebviewJs(this.context.extensionPath)
 
-    // codicon 字体 — 引用 Cursor.app 内置的 codicon.ttf
+    // codicon font — refers to Cursor.app’s built-in codicon.ttf
+
     const cursorAppPath = vscode.Uri.file(join(this.context.extensionPath, '..', '..', 'out', 'media', 'codicon.ttf'))
     const codiconUri = webviewView.webview.asWebviewUri(cursorAppPath).toString()
 
@@ -63,11 +74,13 @@ export class PanelProvider implements vscode.WebviewViewProvider {
           await refreshState()
           this.postState()
           break
-        // 幂等: 按钮按当前显示状态给出目标值, 重复触发结果不变
+        // Idempotent: The button gives the target value according to the current display state, and the result remains unchanged if triggered repeatedly.
+
         case 'setByokMode':
           await vscode.commands.executeCommand('cursor2plus.setByokMode', msg.mode === 1 ? 1 : 0, 'panel')
           break
-        // 兼容旧 webview 消息 (翻转语义, 有防抖)
+        // Compatible with old webview messages (flip semantics, with anti-shake)
+
         case 'toggleByok':
           await vscode.commands.executeCommand('cursor2plus.toggleByok')
           break
@@ -115,7 +128,8 @@ export class PanelProvider implements vscode.WebviewViewProvider {
           const url = p.type === 'anthropic'
             ? `${base}/v1/models`
             : p.type === 'gemini'
-              // Gemini Developer API: GET {host}/v1beta/models (key 走 x-goog-api-key header)
+              // Gemini Developer API: GET {host}/v1beta/models (key x-goog-api-key header)
+
               ? `${base}/v1beta/models`
               : `${base}/models`
           try {

@@ -1,22 +1,36 @@
 /**
- * Vitest 全局 setup — 注入共享的测试 providers。
+ * Vitest global setup — injects shared test providers.
+
  *
- * 设计动机:
- *   Cursor++ 改用 providersStore 作为单一真源后, `resolveModel(unknownId)` 会
- *   直接抛 ModelNotFoundError — 对生产侧是正确的行为 (避免静默走 anthropic),
- *   但测试里不可能每个文件都各自注入 providers, 所以这里通过 vitest 的
- *   setupFiles 机制, 在所有测试用例运行前一次性把合成的 TEST_PROVIDERS 写进
- *   providersStore 的 in-memory cache。
+ * Design motivation:
+
+ *   After Cursor++ switches to using providersStore as the single source of truth, `resolveModel(unknownId)` will
+
+ *   Throwing ModelNotFoundError directly is the correct behavior for the production side (avoiding silent anthropic),
+
+ *   But it is impossible to inject providers into each file in the test, so here we pass vitest
+
+ *   setupFiles mechanism, writes the synthesized TEST_PROVIDERS at once before running all test cases
+
+ *   providersStore's in-memory cache.
+
  *
- *   这样任何测试文件里出现的 modelId (claude-sonnet-4, qwen3.5-plus, glm-5,
- *   gpt-5.4-medium, gemini-3.1-pro-preview) 都会被正确解析。
+ *   In this way, the modelId that appears in any test file (claude-sonnet-4, qwen3.5-plus, glm-5,
+
+ *   gpt-5.4-medium, gemini-3.1-pro-preview) will be parsed correctly.
+
  *
- *   composer-* / 其他未登记的 modelId 仍然会触发 ModelNotFoundError —
- *   前者走 promptProfile.ts 的 fallback 分支绕过 resolveModel,
- *   后者本就是测试"未登记 → 拒绝请求"的预期行为。
+ *   composer-* / Other unregistered modelId will still trigger ModelNotFoundError —
+
+ *   The former uses the fallback branch of promptProfile.ts to bypass resolveModel.
+
+ *   The latter is to test the expected behavior of "unregistered → reject request".
+
  *
- *   auth.value 必须非空: openai SDK v6+ 在 client 构造时就校验 apiKey,
- *   空字符串会让 resolveProviderRuntime/routeModel 直接抛 Missing credentials。
+ *   auth.value must be non-empty: openai SDK v6+ verifies apiKey when client is constructed,
+
+ *   An empty string will cause resolveProviderRuntime/routeModel to throw Missing credentials directly.
+
  */
 import type { ProvidersConfig } from '../data/defaults'
 import { setProvidersForTests } from '../config/providersStore'

@@ -1,8 +1,11 @@
 /**
- * Root layout — Hono JSX 生成完整 HTML, 内嵌 Alpine 指令 + webview JS
+ * Root layout — Hono JSX generates complete HTML, embedded Alpine directives + webview JS
+
  *
- * renderHtml(webviewJs) 在 extension host 侧调用一次,
- * 产出的 HTML 字符串赋给 webview.html, 之后 Alpine.js 接管所有交互。
+ * renderHtml(webviewJs) is called once on the extension host side,
+
+ * The generated HTML string is assigned to webview.html, and Alpine.js takes over all interaction.
+
  */
 import { Banner } from './banner'
 import { Footer } from './footer'
@@ -60,8 +63,10 @@ function Layout({ webviewJs, codiconUri }: { webviewJs: string, codiconUri?: str
   )
 }
 
-/** 生成完整 HTML 字符串 (extension host 侧调用) */
-/** 生成完整 HTML 字符串 (extension host 侧调用) */
+/** Generate a complete HTML string (called on the extension host side) */
+
+/** Generate a complete HTML string (called on the extension host side) */
+
 export function renderHtml(webviewJs: string, codiconUri?: string): string {
   const html = (<Layout webviewJs={webviewJs} codiconUri={codiconUri} />).toString()
   return `<!DOCTYPE html>${html}`

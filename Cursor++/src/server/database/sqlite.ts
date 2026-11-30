@@ -1,14 +1,22 @@
 /**
- * SQLite 持久层 — @vscode/sqlite3 (Cursor 内置)
+ * SQLite persistence layer — @vscode/sqlite3 (Cursor built-in)
+
  *
- * 通过 createRequire 从 Cursor app 路径动态加载 @vscode/sqlite3，
- * 避免 bundle 原生模块。该模块的 native binding 已与 Cursor 的 Electron ABI 匹配。
+ * Dynamically load @vscode/sqlite3 from the Cursor app path via createRequire,
+
+ * Avoid bundling native modules. The module's native binding already matches Cursor's Electron ABI.
+
  *
- * API 说明:
- * - @vscode/sqlite3 基于 node-sqlite3，是异步回调 API
- * - 本 wrapper 提供 Promise 化的接口（AsyncDatabase / AsyncStatement）
- * - getAgentDatabase() 保持同步返回已打开的实例
- * - initDatabase() 为异步，必须在 startServer() 时先调用
+ * API Description:
+
+ * - @vscode/sqlite3 is based on node-sqlite3 and is an asynchronous callback API
+
+ * - This wrapper provides Promise interface (AsyncDatabase / AsyncStatement)
+
+ * - getAgentDatabase() keeps synchronization and returns the opened instance
+
+ * - initDatabase() is asynchronous and must be called first when startServer()
+
  */
 import { existsSync, mkdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -24,17 +32,25 @@ type Sqlite3Module = any
 let sqlite3Module: Sqlite3Module | null = null
 
 /**
- * 候选 Cursor resources/app 目录
+ * Candidate Cursor resources/app directory
+
  *
- * 策略 (按优先级):
- *   1. 测试用 env override: CURSOR_APP_ROOT
- *   2. 相对定位: 从扩展自身的 __dirname 往上 3 层
- *      我们装在 <cursorRoot>/resources/app/extensions/cursor2plus/dist/extension.js
+ * Strategies (by priority):
+
+ *   1. Test env override: CURSOR_APP_ROOT
+
+ *   2. Relative positioning: 3 levels up from the __dirname that extends itself
+
+ *      We install it in <cursorRoot>/resources/app/extensions/cursor2plus/dist/extension.js
+
  *      __dirname = .../extensions/cursor2plus/dist
  *      ../../.. = .../app  ← target
- *      这一条天然跨平台 (mac/linux/win 无关),优先级最高的自动路径
- *   3. 平台硬编码 fallback: 当 1/2 都失败时的防御性兜底
- *      包括 Windows 的常见安装路径 (per-user / system-wide / scoop)
+ *      This is a naturally cross-platform (nothing to do with mac/linux/win), automatic path with the highest priority
+
+ *   3. Platform hard-coded fallback: defensive fallback when 1/2 fail
+
+ *      Includes common installation paths for Windows (per-user / system-wide / scoop)
+
  */
 function getCursorAppCandidates(): string[] {
   const candidates: string[] = []
@@ -43,7 +59,8 @@ function getCursorAppCandidates(): string[] {
   if (envPath && existsSync(join(envPath, 'package.json')))
     candidates.push(envPath)
 
-  // 相对扩展自身位置反推 —— 真正的跨平台方案
+  // Relative expansion of own position inference - a true cross-platform solution
+
   try {
     const relFromSelf = resolve(__dirname, '..', '..', '..')
     candidates.push(relFromSelf)
@@ -242,7 +259,8 @@ function wrapDatabase(rawDb: any): AsyncDatabase {
       })
     },
     async transaction<T>(fn: () => Promise<T>): Promise<T> {
-      // 手动 BEGIN/COMMIT/ROLLBACK，注意 fn 内的 db 操作必须严格 await
+      // Manual BEGIN/COMMIT/ROLLBACK, note that the db operation within fn must strictly await
+
       await db.exec('BEGIN')
       try {
         const result = await fn()
@@ -276,7 +294,8 @@ export function resolveAgentDatabasePath(): string {
 }
 
 async function initializeSchema(database: AsyncDatabase): Promise<void> {
-  // WAL 模式 + 性能 pragmas
+  // WAL mode + performance pragmas
+
   await database.exec('PRAGMA journal_mode = WAL')
   await database.exec('PRAGMA synchronous = NORMAL')
   await database.exec('PRAGMA foreign_keys = ON')
@@ -326,14 +345,18 @@ async function initializeSchema(database: AsyncDatabase): Promise<void> {
       ON conversation_summaries(conversation_id, kind, updated_at DESC);
   `)
 
-  // ── Schema 迁移: conversation_checkpoints 新增 kind 列 ──
-  // 旧表 PRIMARY KEY 是 conversation_id (单列), 新表需要 (conversation_id, kind) 复合键。
-  // SQLite 不支持 ALTER PRIMARY KEY, 只能重建表。
+  // ── Schema migration: conversation_checkpoints adds kind column ──
+
+  // The old table's PRIMARY KEY is conversation_id (single column), the new table requires (conversation_id, kind) composite key.
+
+  // SQLite does not support ALTER PRIMARY KEY and can only rebuild the table.
+
   try {
     await database.get(`SELECT kind FROM conversation_checkpoints LIMIT 1`)
   }
   catch {
-    // kind 列不存在 → 旧 schema, 需要迁移
+    // kind column does not exist → old schema, needs to be migrated
+
     await database.exec(`
       ALTER TABLE conversation_checkpoints RENAME TO conversation_checkpoints_old;
       CREATE TABLE conversation_checkpoints (
@@ -356,7 +379,8 @@ async function initializeSchema(database: AsyncDatabase): Promise<void> {
     `)
   }
 
-  // ── Schema 迁移: conversation_checkpoints 新增 turn_blob_ids_json 列 ──
+  // ── Schema migration: conversation_checkpoints added turn_blob_ids_json column ──
+
   try {
     await database.get(`SELECT turn_blob_ids_json FROM conversation_checkpoints LIMIT 1`)
   }
@@ -369,8 +393,10 @@ async function initializeSchema(database: AsyncDatabase): Promise<void> {
 }
 
 /**
- * 异步初始化 DB。必须在 getAgentDatabase() 首次使用前调用。
- * 在 startServer() 中调用。
+ * Initialize DB asynchronously. Must be called before getAgentDatabase() is used for the first time.
+
+ * Called in startServer().
+
  */
 export async function initDatabase(): Promise<void> {
   const nextPath = resolveAgentDatabasePath()
@@ -400,8 +426,10 @@ export async function initDatabase(): Promise<void> {
 }
 
 /**
- * 同步获取已初始化的 DB 实例。
- * 调用前必须确保 initDatabase() 已完成。
+ * Synchronously obtain the initialized DB instance.
+
+ * You must ensure that initDatabase() has completed before calling.
+
  */
 export function getAgentDatabase(): AsyncDatabase {
   if (!db) {
@@ -419,13 +447,18 @@ export async function closeAgentDatabase(): Promise<void> {
 }
 
 /**
- * 测试用：关闭并重建 DB 实例。
+ * For testing: Shut down and rebuild the DB instance.
+
  *
- * 语义等价于 close + init —— 测试每次 setUp 调用后,
- * getAgentDatabase() 立即可用,无需再显式 await initDatabase()。
+ * Semantics equivalent to close + init - test after each setUp call,
+
+ * getAgentDatabase() is available immediately, no need to explicitly await initDatabase().
+
  *
- * 这样老 server 仓库里"resetForTests 后直接访问 DB"的测试代码
- * 可以原样迁入,只需将调用点包成 async/await 即可。
+ * This is the test code of "directly accessing DB after resetForTests" in the old server warehouse
+
+ * You can import it as is, just wrap the call point into async/await.
+
  */
 export async function resetAgentDatabaseForTests(): Promise<void> {
   await closeAgentDatabase()

@@ -2,15 +2,19 @@ import { str, arr } from '../shared';
 import type { ToolRegistryEntry } from '../types';
 
 /**
- * SemanticSearch — 语义搜索工具
+ * SemanticSearch — semantic search tool
+
  *
  * Proto: semSearchToolCall (field 16)
  * Args: SemSearchToolArgs { query, target_directories[], explanation }
  * Result: SemSearchToolSuccess { results (XML string), code_results (bytes[]) }
  *
- * 客户端使用本地嵌入索引执行语义搜索，返回匹配的代码片段。
- * 搜索结果以 <search_result> XML 格式返回。
- * 无专用 exec channel — 客户端直接在 toolCallCompleted 中返回结果。
+ * The client performs a semantic search using the local embedded index, returning matching code snippets.
+
+ * Search results are returned in <search_result> XML format.
+
+ * No dedicated exec channel — the client returns results directly in toolCallCompleted.
+
  */
 
 const DESCRIPTION = `Search the codebase semantically. Use this when you want to find code by meaning rather than exact text matching. Returns relevant code snippets ranked by semantic similarity to your query.
@@ -97,7 +101,8 @@ export const SemanticSearchTool: ToolRegistryEntry = {
     canonicalName: 'SemanticSearch',
     aliases: ['SemanticSearch'],
     cursorToolType: 'semSearchToolCall',
-    // 无专用 exec channel — 客户端在本地执行语义搜索后直接返回结果
+    // No dedicated exec channel — the client performs the semantic search locally and returns the results directly
+
     execArgsType: null,
     llmToolByProvider: {
         anthropic: ANTHROPIC,

@@ -7,7 +7,8 @@ import { resetAgentDatabaseForTests } from '../database/sqlite'
 import { encodeBlob } from '../handlers/agent/blob'
 import { cacheBlob, resetBlobCacheForTests } from '../handlers/agent/blobStore'
 
-/** 每条用例用一个全新的临时库和空的 blob 缓存, 不碰 ~/.ccursor 下的真实数据 */
+/** Each use case uses a new temporary library and empty blob cache, without touching the real data under ~/.ccursor */
+
 export function useTempAgentDatabase(): void {
   let dbPath = ''
 
@@ -31,14 +32,16 @@ export function useTempAgentDatabase(): void {
   })
 }
 
-/** 把一条消息放进 blob 缓存, 返回它的 blobId */
+/** Put a message into the blob cache and return its blobId */
+
 export function cacheMessage(role: 'system' | 'user' | 'assistant', content: string): string {
   const blob = encodeBlob({ role, content })
   cacheBlob(blob.blobId, blob.blobData)
   return blob.blobId
 }
 
-/** 缓存里的一段长历史: 系统提示 + 10 条各约 500 token 的往来, 返回各自的 blobId */
+/** A long history in the cache: system prompt + 10 transactions of about 500 tokens each, returning their respective blobIds */
+
 export function longHistory(): string[] {
   return [
     cacheMessage('system', 'sys prompt'),
@@ -46,7 +49,8 @@ export function longHistory(): string[] {
   ]
 }
 
-/** 帧的种类; interactionUpdate 取它里面那一层 */
+/** The type of frame; interactionUpdate takes the layer inside it */
+
 export function frameKind(frame: AgentServerMessage): string {
   const { message } = frame
   return (message.case === 'interactionUpdate' ? message.value.message.case : message.case) ?? ''

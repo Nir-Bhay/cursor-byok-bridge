@@ -126,8 +126,10 @@ export function applyStringEditToContent(params: {
     const edited = replaceAll
         ? meta.normalizedText.split(oldNorm).join(newNorm)
         : meta.normalizedText.replace(oldNorm, newNorm);
-    // Cursor agent-exec 文本协议使用 LF canonical text：client write 会按目标文件格式恢复 CRLF。
-    // 因此这里不能恢复为 CRLF，否则客户端会二次转换成 \r\r\n。
+    // The Cursor agent-exec text protocol uses LF canonical text: client write will restore CRLF in the target file format.
+
+    // Therefore, it cannot be restored to CRLF, otherwise the client will convert it to \r\r\n twice.
+
     const fileText = meta.bom + edited;
 
     return {
@@ -143,7 +145,8 @@ export const EditTool: ToolRegistryEntry = {
     execArgsType: 'writeArgs',
     llmToolByProvider: {
         anthropic: ANTHROPIC,
-        // OpenAI 使用 ApplyPatch — 见 ApplyPatch.ts
+        // OpenAI uses ApplyPatch — see ApplyPatch.ts
+
         gemini: GEMINI,
     },
     buildStartedArgs: (input) => {

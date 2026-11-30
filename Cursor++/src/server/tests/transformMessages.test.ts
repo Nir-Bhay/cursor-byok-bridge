@@ -10,38 +10,38 @@ import {
 } from '../handlers/llm/transformMessages'
 
 describe('shortHash', () => {
-  it('产生确定性结果', () => {
+  it('produce deterministic results', () => {
     expect(shortHash('hello')).toBe(shortHash('hello'))
   })
 
-  it('不同输入产生不同哈希', () => {
+  it('Different inputs produce different hashes', () => {
     expect(shortHash('hello')).not.toBe(shortHash('world'))
   })
 
-  it('输出为短字符串', () => {
+  it('Output as short string', () => {
     const h = shortHash('a very long string that would be problematic as an ID')
     expect(h.length).toBeLessThan(20)
   })
 })
 
 describe('normalizeToolCallId', () => {
-  it('anthropic: 保留合法字符, 截断到64', () => {
+  it('anthropic: keep legal characters, truncate to 64', () => {
     expect(normalizeToolCallIdForAnthropic('toolu_abc123')).toBe('toolu_abc123')
     expect(normalizeToolCallIdForAnthropic('call|special+chars/here=now')).toBe('call_special_chars_here_now')
     const long = 'a'.repeat(100)
     expect(normalizeToolCallIdForAnthropic(long).length).toBe(64)
   })
 
-  it('openAI Chat: 同 Anthropic 规则', () => {
+  it('openAI Chat: Same as Anthropic rules', () => {
     expect(normalizeToolCallIdForOpenAIChat('toolu_abc')).toBe('toolu_abc')
     expect(normalizeToolCallIdForOpenAIChat('id|with|pipes')).toBe('id_with_pipes')
   })
 
-  it('openAI Responses: 不含 pipe 时标准化', () => {
+  it('openAI Responses: normalized without pipe', () => {
     expect(normalizeToolCallIdForOpenAIResponses('toolu_abc')).toBe('toolu_abc')
   })
 
-  it('openAI Responses: 含 pipe 时分离 callId|itemId, itemId 用 fc_ 哈希', () => {
+  it('openAI Responses: separate callId|itemId when pipe is included, itemId is hashed with fc_', () => {
     const result = normalizeToolCallIdForOpenAIResponses('call_123|item_very_long_id')
     expect(result).toContain('|')
     expect(result.split('|')[0]).toBe('call_123')
@@ -49,8 +49,8 @@ describe('normalizeToolCallId', () => {
   })
 })
 
-describe('transformMessages — ID 标准化', () => {
-  it('anthropic→OpenAI: tool_use ID 被标准化', () => {
+describe('transformMessages — ID normalization', () => {
+  it('anthropic→OpenAI: tool_use ID is normalized', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'text', text: 'Let me read the file.' },
@@ -62,11 +62,11 @@ describe('transformMessages — ID 标准化', () => {
     const assistant = result[0]
     const tool = result[1]
     const toolUse = (assistant.content as any[]).find((b: any) => b.type === 'tool_use')
-    expect(toolUse.id).toBe('toolu_abc123') // 合法字符不变
+    expect(toolUse.id).toBe('toolu_abc123') // Legal characters remain unchanged
     expect(tool.toolCallId).toBe('toolu_abc123')
   })
 
-  it('openAI→Anthropic: 特殊字符 ID 被标准化', () => {
+  it('openAI→Anthropic: Special character IDs are normalized', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_abc|fc_item+special=chars', name: 'Read', input: {} },
@@ -76,16 +76,18 @@ describe('transformMessages — ID 标准化', () => {
     const result = transformMessages(messages, 'anthropic')
     const toolUse = (result[0].content as any[]).find((b: any) => b.type === 'tool_use')
     const toolResultMessage = result[1]
-    // Anthropic 不允许 | + = 字符
+    // Anthropic does not allow | + = characters
+
     expect(toolUse.id).not.toContain('|')
     expect(toolUse.id).not.toContain('+')
     expect(toolUse.id).not.toContain('=')
-    // Anthropic 编译后 tool result 聚合进单条 user message
+    // After Anthropic is compiled, the tool result is aggregated into a single user message.
+
     expect(toolResultMessage.role).toBe('user')
     expect((toolResultMessage.content as any[])[0].toolUseId).toBe(toolUse.id)
   })
 
-  it('iD 映射在 assistant 和 tool result 之间保持一致', () => {
+  it('iD mapping is consistent between assistant and tool result', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'weird|id|with|pipes', name: 'Glob', input: {} },
@@ -103,26 +105,29 @@ describe('transformMessages — ID 标准化', () => {
   })
 })
 
-describe('transformMessages — 孤立 tool call 补全', () => {
-  it('孤立的 tool_use 得到合成中断 result', () => {
+describe('transformMessages — Isolated tool call completion', () => {
+  it('Isolated tool_use gets synthetic break result', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_1', name: 'Shell', input: { command: 'ls' } },
       ] },
-      // 没有对应的 tool result — 对话被中断
-      { role: 'user', content: '继续' },
+      // There is no corresponding tool result — the conversation was interrupted
+
+      { role: 'user', content: 'continue' },
     ]
     const result = transformMessages(messages, 'openai-responses')
-    // 应该在 user 之前插入合成的 tool result
+    // The synthesized tool result should be inserted before user
+
     expect(result.length).toBe(3) // assistant + synthetic tool + user
     expect(result[1].role).toBe('tool')
     expect(result[1].toolCallId).toBe('call_1')
-    // isError:false + 引导文案 "do not retry" — 避免 LLM 把中断当失败而反复重试
+    // isError:false + boot text "do not retry" - prevent LLM from treating interruption as failure and retrying repeatedly
+
     expect(result[1].isError).toBe(false)
     expect(result[1].content).toMatch(/interrupted/i)
   })
 
-  it('有 result 的 tool_use 不会被重复补全', () => {
+  it('tool_use with result will not be completed repeatedly', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_1', name: 'Read', input: {} },
@@ -132,52 +137,56 @@ describe('transformMessages — 孤立 tool call 补全', () => {
       { role: 'tool', toolCallId: 'call_2', content: 'glob result' },
     ]
     const result = transformMessages(messages, 'openai-chat')
-    expect(result.length).toBe(3) // 不变
+    expect(result.length).toBe(3) // unchanged
     expect(result.filter(m => m.role === 'tool').length).toBe(2)
   })
 
-  it('部分缺失: 只补全缺失的', () => {
+  it('Partial missing: only complete the missing parts', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_1', name: 'Read', input: {} },
         { type: 'tool_use', id: 'call_2', name: 'Glob', input: {} },
       ] },
       { role: 'tool', toolCallId: 'call_1', content: 'ok' },
-      // call_2 缺失
-      { role: 'user', content: '继续' },
+      // call_2 is missing
+
+      { role: 'user', content: 'continue' },
     ]
     const result = transformMessages(messages, 'openai-responses')
     const toolResults = result.filter(m => m.role === 'tool')
-    expect(toolResults.length).toBe(2) // call_1 真实 + call_2 合成
+    expect(toolResults.length).toBe(2) // call_1 real + call_2 synthetic
     const synthetic = toolResults.find(m => m.toolCallId === 'call_2')
     expect(synthetic).toBeDefined()
-    // 合成的中断 result 用 isError:false (见 createSyntheticToolResult)
+    // Synthetic interrupt result uses isError:false (see createSyntheticToolResult)
+
     expect(synthetic!.isError).toBe(false)
     expect(synthetic!.content).toMatch(/interrupted/i)
   })
 
-  it('连续多个 assistant 都有孤立 tool call', () => {
+  it('Multiple assistants in a row have orphan tool calls', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_a', name: 'Read', input: {} },
       ] },
-      // call_a 缺失 result
+      // call_a missing result
+
       { role: 'assistant', content: [
         { type: 'tool_use', id: 'call_b', name: 'Glob', input: {} },
       ] },
-      // call_b 也缺失
+      // call_b is also missing
+
       { role: 'user', content: '?' },
     ]
     const result = transformMessages(messages, 'openai-chat')
     const toolResults = result.filter(m => m.role === 'tool')
-    expect(toolResults.length).toBe(2) // 两个合成
+    expect(toolResults.length).toBe(2) // Two synthesis
     expect(toolResults[0].toolCallId).toBe('call_a')
     expect(toolResults[1].toolCallId).toBe('call_b')
   })
 })
 
-describe('transformMessages — thinking 降级', () => {
-  it('openai-chat 降级 thinking 为 text', () => {
+describe('transformMessages — thinking downgrade', () => {
+  it('openai-chat downgrades thinking to text', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: 'I should read the file.', signature: 'encrypted_sig_data' },
@@ -191,7 +200,7 @@ describe('transformMessages — thinking 降级', () => {
     expect(blocks[1].text).toBe('Let me check.')
   })
 
-  it('openai-responses 同模型保留 thinking 块', () => {
+  it('openai-responses retains the thinking block with the same model', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: 'I should read the file.', signature: 'encrypted_sig_data', sourceModel: 'openai-responses:gpt-5.4' },
@@ -204,7 +213,7 @@ describe('transformMessages — thinking 降级', () => {
     expect(blocks[0].signature).toBe('encrypted_sig_data')
   })
 
-  it('openai-responses 跨模型降级 thinking', () => {
+  it('openai-responses Cross-model downgrade thinking', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: 'I should read the file.', signature: 'sig', sourceModel: 'anthropic:claude-4.6-sonnet' },
@@ -216,7 +225,7 @@ describe('transformMessages — thinking 降级', () => {
     expect(blocks[0].type).toBe('text')
   })
 
-  it('空 thinking 同 model 保留（DeepSeek 要求空 reasoning_content 回传）', () => {
+  it('Empty thinking is reserved with model (DeepSeek requires empty reasoning_content to be returned)', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: '', sourceModel: 'anthropic:deepseek-v4-pro' },
@@ -230,7 +239,7 @@ describe('transformMessages — thinking 降级', () => {
     expect(blocks[1].text).toBe('Hello')
   })
 
-  it('空 thinking 跨 model 降级为 text', () => {
+  it('Empty thinking cross-model downgrade to text', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: '', sourceModel: 'anthropic:deepseek-v4-pro' },
@@ -243,7 +252,7 @@ describe('transformMessages — thinking 降级', () => {
     expect(blocks[0].text).toBe('Hello')
   })
 
-  it('anthropic/gemini 保留 thinking（含无 signature）', () => {
+  it('anthropopic/gemini reserved thinking (with or without signature)', () => {
     const messages: LLMMessage[] = [
       { role: 'assistant', content: [
         { type: 'thinking', text: 'Reasoning here' },
@@ -258,7 +267,7 @@ describe('transformMessages — thinking 降级', () => {
 })
 
 describe('repairConversationHistory — legacy anthropic tool_result canonicalization', () => {
-  it('将 user.tool_result[] 拆成 canonical tool messages，并保留 trailing user text', () => {
+  it('Split user.tool_result[] into canonical tool messages and retain trailing user text', () => {
     const repaired = repairConversationHistory([
       {
         role: 'assistant',
@@ -272,7 +281,7 @@ describe('repairConversationHistory — legacy anthropic tool_result canonicaliz
         content: [
           { type: 'tool_result', toolUseId: 'call_a', toolName: 'Read', content: 'read result' },
           { type: 'tool_result', toolUseId: 'call_b', toolName: 'Grep', content: 'grep result' },
-          { type: 'text', text: '继续' },
+          { type: 'text', text: 'continue' },
         ],
       },
     ])
@@ -287,14 +296,14 @@ describe('repairConversationHistory — legacy anthropic tool_result canonicaliz
       },
       { role: 'tool', toolCallId: 'call_a', toolName: 'Read', content: 'read result' },
       { role: 'tool', toolCallId: 'call_b', toolName: 'Grep', content: 'grep result' },
-      { role: 'user', content: [{ type: 'text', text: '继续' }] },
+      { role: 'user', content: [{ type: 'text', text: 'continue' }] },
     ])
   })
 })
 
-describe('transformMessages — Anthropic tool_result 聚合', () => {
+describe('transformMessages — Anthropic tool_result aggregate', () => {
   it.each(['openai-chat', 'openai-responses', 'gemini'] as const)(
-    '从 %s / canonical tool role 历史切到 anthropic 时，按 tool_use 顺序聚合为单条 user tool_result message',
+    'When switching from %s / canonical tool role history to anthropic, it is aggregated into a single user tool_result message in tool_use order.',
     (_sourceProvider) => {
       const transformed = transformMessages([
         {
@@ -306,7 +315,7 @@ describe('transformMessages — Anthropic tool_result 聚合', () => {
         },
         { role: 'tool', toolCallId: 'call_B', toolName: 'Grep', content: 'grep result' },
         { role: 'tool', toolCallId: 'call_A', toolName: 'Read', content: 'read result' },
-        { role: 'user', content: '继续' },
+        { role: 'user', content: 'continue' },
       ], 'anthropic')
 
       expect(transformed).toEqual([
@@ -324,58 +333,67 @@ describe('transformMessages — Anthropic tool_result 聚合', () => {
             { type: 'tool_result', toolUseId: 'call_B', toolName: 'Grep', content: 'grep result' },
           ],
         },
-        { role: 'user', content: '继续' },
+        { role: 'user', content: 'continue' },
       ])
     },
   )
 })
 
-describe('transformMessages — 跨 provider 完整场景', () => {
-  it('anthropic 对话接续 OpenAI Responses', () => {
+describe('transformMessages — complete scenario across providers', () => {
+  it('anthropic conversation continuation OpenAI Responses', () => {
     const messages: LLMMessage[] = [
       { role: 'system', content: 'You are a helpful assistant.' },
       { role: 'user', content: 'Read /tmp/test.txt' },
-      // Anthropic 模型的 round 0
+      // Anthropic model round 0
+
       { role: 'assistant', content: [
         { type: 'thinking', text: 'User wants to read a file.', signature: 'anthropic_sig', sourceModel: 'anthropic:claude-4.6-sonnet' },
         { type: 'tool_use', id: 'toolu_abc123def456', name: 'ReadFile', input: { path: '/tmp/test.txt' } },
       ] },
       { role: 'tool', toolCallId: 'toolu_abc123def456', content: 'Hello World' },
-      // Anthropic 模型回复
+      // Anthropic Model Reply
+
       { role: 'assistant', content: [
         { type: 'text', text: 'The file contains: Hello World' },
       ] },
-      // 用户切换到 OpenAI 继续
+      // User switches to OpenAI to continue
+
       { role: 'user', content: 'Now write to it' },
     ]
 
     const result = transformMessages(messages, 'openai-responses', undefined, 'gpt-5.4')
 
-    // system 和 user 不变
+    // system and user remain unchanged
+
     expect(result[0]).toEqual(messages[0])
     expect(result[1]).toEqual(messages[1])
 
-    // 跨 provider (anthropic → openai-responses): thinking 降级为 text
+    // Cross-provider (anthropic → openai-responses): thinking downgraded to text
+
     const assistantBlocks = result[2].content as any[]
     expect(assistantBlocks[0].type).toBe('text')
     expect(assistantBlocks[0].text).toBe('User wants to read a file.')
 
-    // tool_use ID 保留 (合法字符)
+    // tool_use ID reserved (legal characters)
+
     const toolUse = assistantBlocks.find((b: any) => b.type === 'tool_use')
     expect(toolUse.id).toBe('toolu_abc123def456')
 
-    // tool result ID 同步
+    // tool result ID synchronization
+
     expect(result[3].toolCallId).toBe('toolu_abc123def456')
 
-    // 最终 user 消息在正确位置
+    // Finally the user message is in the correct location
+
     expect(result[result.length - 1].role).toBe('user')
     expect(result[result.length - 1].content).toBe('Now write to it')
 
-    // 没有孤立的 tool call
+    // No isolated tool calls
+
     expect(result.filter(m => m.role === 'tool').length).toBe(1)
   })
 
-  it('openAI 对话接续 Anthropic, 带 pipe 分隔 ID', () => {
+  it('openAI conversation continuation Anthropic, with pipe separated IDs', () => {
     const messages: LLMMessage[] = [
       { role: 'user', content: 'hello' },
       { role: 'assistant', content: [
@@ -388,13 +406,14 @@ describe('transformMessages — 跨 provider 完整场景', () => {
 
     const result = transformMessages(messages, 'anthropic')
 
-    // Anthropic 不允许 pipe → ID 被标准化
+    // Anthropic does not allow pipe → ID to be normalized
+
     const toolUse = (result[1].content as any[]).find((b: any) => b.type === 'tool_use')
     expect(toolUse.id).not.toContain('|')
     expect((result[2].content as any[])[0].toolUseId).toBe(toolUse.id)
   })
 
-  it('切到 anthropic 时会降级不属于 anthropic 的历史工具（如 ApplyPatch）', () => {
+  it('Historical tools that are not anthropic (such as ApplyPatch) will be downgraded when switching to anthropic.', () => {
     const result = transformMessages([
       { role: 'user', content: 'edit this file' },
       {
@@ -404,7 +423,7 @@ describe('transformMessages — 跨 provider 完整场景', () => {
         ],
       },
       { role: 'tool', toolCallId: 'call_patch', toolName: 'ApplyPatch', content: 'patched ok' },
-      { role: 'user', content: '继续' },
+      { role: 'user', content: 'continue' },
     ], 'anthropic')
 
     expect(result).toEqual([
@@ -416,12 +435,12 @@ describe('transformMessages — 跨 provider 完整场景', () => {
         ],
       },
       { role: 'user', content: '[Prior tool result: ApplyPatch]\npatched ok' },
-      { role: 'user', content: '继续' },
+      { role: 'user', content: 'continue' },
     ])
   })
 
   it.each(['openai-chat', 'openai-responses', 'gemini'] as const)(
-    'anthropic legacy user.tool_result 切到 %s 时应展开为 canonical tool role messages，而不是丢失',
+    'anthropic legacy user.tool_result should be expanded to canonical tool role messages when switching to %s instead of being lost.',
     (targetProvider) => {
       const result = transformMessages([
         { role: 'user', content: 'hello' },
@@ -437,7 +456,7 @@ describe('transformMessages — 跨 provider 完整场景', () => {
           content: [
             { type: 'tool_result', toolUseId: 'call_1', toolName: 'Read', content: 'read result' },
             { type: 'tool_result', toolUseId: 'call_2', toolName: 'Grep', content: 'grep result' },
-            { type: 'text', text: '继续' },
+            { type: 'text', text: 'continue' },
           ],
         },
       ], targetProvider)
@@ -453,7 +472,7 @@ describe('transformMessages — 跨 provider 完整场景', () => {
         },
         { role: 'tool', toolCallId: 'call_1', toolName: 'Read', content: 'read result' },
         { role: 'tool', toolCallId: 'call_2', toolName: 'Grep', content: 'grep result' },
-        { role: 'user', content: [{ type: 'text', text: '继续' }] },
+        { role: 'user', content: [{ type: 'text', text: 'continue' }] },
       ])
     },
   )

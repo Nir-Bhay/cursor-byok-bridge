@@ -20,11 +20,15 @@ export function isAgentRunAbortedError(error: unknown): error is AgentRunAborted
 }
 
 /**
- * 客户端已发 cancelAction 则抛出中断,把控制权交回 conversationRuntime /
- * agentOrchestrator 的 isAgentRunAbortedError 分支干净收尾。
+ * If the client has sent cancelAction, an interrupt will be thrown and control will be returned to conversationRuntime/
+
+ * The isAgentRunAbortedError branch of agentOrchestrator ends cleanly.
+
  *
- * 放在每个可能长时间停留的位置调用: 工具等待返回后、LLM 流每个事件、
- * round 边界。中断粒度因此收敛到单个事件而非整轮。
+ * Called at every location where it may stay for a long time: after the tool waits for return, LLM streams each event,
+
+ * round border. Interruption granularity thus converges to single events rather than entire rounds.
+
  */
 export function throwIfSessionCancelled(session: AgentSession): void {
     if (session.cancelledReason === undefined)
@@ -71,9 +75,12 @@ export async function waitForExecMessageMatching(
         (candidate) => predicate(candidate) || !!getExecThrowForId(candidate, execMessageId),
         timeoutMs,
     );
-    // 客户端中断 (cancelAction) 会让 waitForMessageMatching 立即返回 null。
-    // 转成 AgentRunAbortedError,与 exec throw 走同一条干净收尾路径 ——
-    // 否则工具会拿着 null 结果继续往下跑。
+    // A client interrupt (cancelAction) will cause waitForMessageMatching to return null immediately.
+
+    // Convert to AgentRunAbortedError and take the same clean ending path as exec throw ——
+
+    // Otherwise, the tool will continue running with the null result.
+
     throwIfSessionCancelled(session);
     if (!msg) return null;
 
@@ -89,9 +96,11 @@ function delay(ms: number): Promise<void> {
 }
 
 /**
- * 在等待 Promise 期间持续 yield heartbeat，防止 Cursor stall detector 误判连接断开。
+ * Continuously yield heartbeat while waiting for Promise to prevent the Cursor stall detector from misjudging that the connection is disconnected.
+
  *
- * 返回值通过 async generator 的 return value 传递，便于调用方使用 `yield*` 获取结果：
+ * The return value is passed through the return value of the async generator, allowing the caller to use `yield*` to obtain the result:
+
  *   const response = yield* waitForPromiseWithHeartbeat(promise)
  */
 export async function* waitForPromiseWithHeartbeat<T>(
@@ -186,7 +195,8 @@ export async function* waitForExecStreamCloseWithHeartbeat(
     );
 }
 
-/** 等待 exec result + stream close（Promise 形式，用于 Promise.all 并发） */
+/** Wait for exec result + stream close (Promise form, used for Promise.all concurrency) */
+
 export async function awaitExecResultAndClose(
     session: AgentSession,
     execMessageId: number,

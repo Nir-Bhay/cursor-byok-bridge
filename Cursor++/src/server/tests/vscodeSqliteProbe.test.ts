@@ -1,15 +1,24 @@
 /**
- * 探针测试: 验证 Cursor 内置的 @vscode/sqlite3 native binding 的功能。
+ * Probe test: Verify the function of Cursor's built-in @vscode/sqlite3 native binding.
+
  *
- * Cursor (Electron) 自带 @vscode/sqlite3 模块，native binding 与 Electron ABI 匹配。
- * 通过 createRequire 从 Cursor app 路径加载，无需 bundle 或重新编译。
+ * Cursor (Electron) comes with @vscode/sqlite3 module, and the native binding matches Electron ABI.
+
+ * Load from the Cursor app path via createRequire without bundling or recompiling.
+
  *
- * 验证项：
- * 1. createRequire 加载路径
- * 2. 基础读写 (异步回调 API)
- * 3. WAL 模式支持
- * 4. 多连接并发
- * 5. 资源清理
+ * Verification items:
+
+ * 1. createRequire load path
+
+ * 2. Basic reading and writing (asynchronous callback API)
+
+ * 3. WAL mode support
+
+ * 4. Multiple connections concurrently
+
+ * 5. Resource cleanup
+
  */
 import type { existsSync as ExistsSync } from 'node:fs'
 import { unlinkSync } from 'node:fs'
@@ -47,7 +56,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     catch {}
   })
 
-  // ─── 1. 加载验证 ───
+  // ─── 1. Loading verification ───
+
 
   it('loads via createRequire from Cursor app path', () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)
@@ -69,7 +79,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     expect(sqlite3.OPEN_CREATE).toBeTypeOf('number')
   })
 
-  // ─── 2. 基础读写 ───
+  // ─── 2. Basic reading and writing ───
+
 
   it('opens, writes, reads via async API', async () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)
@@ -124,7 +135,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     expect(result).toEqual({ v: 'bar' })
   })
 
-  // ─── 3. WAL 模式验证 ───
+  // ─── 3. WAL mode verification ───
+
 
   it('supports WAL journal mode', async () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)
@@ -172,13 +184,15 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     expect(result.timeout).toBe(5000)
   })
 
-  // ─── 4. 跨进程并发 ───
+  // ─── 4. Cross-process concurrency ───
+
 
   it('handles concurrent connections to same DB (WAL mode)', async () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)
     sqlite3 = cursorRequire('@vscode/sqlite3')
 
-    // 1. 第一个连接初始化 + WAL
+    // 1. First connection initialization + WAL
+
     await new Promise<void>((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath, (err: Error | null) => {
         if (err)
@@ -193,7 +207,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
       })
     })
 
-    // 2. 同时开两个连接读写
+    // 2. Open two connections for reading and writing at the same time
+
     const writeResult = new Promise<void>((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath)
       db.serialize(() => {
@@ -216,7 +231,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
 
     await Promise.all([writeResult, readResult])
 
-    // 3. 验证两次写入都成功
+    // 3. Verify that both writes are successful
+
     const finalRows = await new Promise<any[]>((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath)
       db.all('SELECT * FROM t ORDER BY id', (err: Error | null, rows: any[]) => {
@@ -232,13 +248,15 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     expect(finalRows.find(r => r.id === 2)?.val).toBe('second')
   })
 
-  // ─── 5. 资源清理 ───
+  // ─── 5. Resource cleanup ───
+
 
   it('properly closes and releases file handles', async () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)
     sqlite3 = cursorRequire('@vscode/sqlite3')
 
-    // 创建 → 关闭 → 再次打开 → 验证可用
+    // Create → Close → Open again → Verify available
+
     await new Promise<void>((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath, (err: Error | null) => {
         if (err)
@@ -251,7 +269,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
       })
     })
 
-    // 重新打开
+    // reopen
+
     const reopened = await new Promise<boolean>((resolve, reject) => {
       const db = new sqlite3.Database(tmpDbPath, (err: Error | null) => {
         if (err)
@@ -268,7 +287,8 @@ describe.skipIf(!cursorAppExists)('@vscode/sqlite3 internal module probe', () =>
     expect(reopened).toBe(true)
   })
 
-  // ─── 6. 错误处理 ───
+  // ─── 6. Error handling ───
+
 
   it('handles errors via callbacks (not exceptions)', async () => {
     const cursorRequire = createRequire(`${CURSOR_APP_PATH}package.json`)

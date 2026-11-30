@@ -24,8 +24,10 @@ export async function* handleSummarizeAction(
         parsed.historyTokenDetails?.usedTokens ?? estimateMessagesTokens(historyEntries.map(entry => entry.message)),
         parsed.historyTokenDetails?.maxTokens ?? parsed.contextTokenLimit ?? route.contextTokenLimit,
     );
-    // 压缩策略看的窗口大小与 run 路径同源, 0 表示未知。currentTokenDetails.maxTokens 是给客户端
-    // 显示用的, 已被钳到至少 1, 拿它做判断会把 "未知" 当成 "只有 1 个 token 的窗口"。
+    // The window size viewed by the compression strategy has the same origin as the run path, and 0 means unknown. currentTokenDetails.maxTokens is for the client
+
+    // For display, it has been clamped to at least 1. When using it for judgment, "unknown" will be regarded as "a window with only 1 token".
+
     const contextTokenLimit = parsed.contextTokenLimit ?? route.contextTokenLimit;
     const compactionPlan = planCompaction(historyEntries, contextTokenLimit);
     const contextUsagePercent = computeContextUsagePercent(currentTokenDetails.usedTokens, currentTokenDetails.maxTokens);
@@ -162,7 +164,8 @@ export async function* handleSummarizeAction(
                 summaryText += event.text;
                 yield summary(event.text);
             }
-            // LLM 生成期间持续 yield heartbeat, 防止客户端 stall detector 误判
+            // Continuously yield heartbeat during LLM generation to prevent misjudgment by the client stall detector
+
             if (Date.now() - lastHeartbeatTime >= 4000) {
                 yield heartbeat();
                 lastHeartbeatTime = Date.now();

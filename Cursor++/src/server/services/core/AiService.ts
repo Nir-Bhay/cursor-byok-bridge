@@ -1,27 +1,41 @@
 /**
- * aiserver.v1.AiService — 核心 AI 服务
+ * aiserver.v1.AiService — core AI service
+
  *
- * Cursor 最大的服务 (183 方法)，承载几乎所有 AI 能力：
- *   - 模型管理: AvailableModels, GetDefaultModel, CheckQueuePosition
- *   - 对话: StreamChat, StreamChatTryReallyHard, StreamComposer, StreamEdit
- *   - 补全: StreamCpp, StreamNextCursorPrediction, CppConfig, CppAppend
+ * Cursor’s largest service (183 methods), hosting almost all AI capabilities:
+
+ *   - Model management: AvailableModels, GetDefaultModel, CheckQueuePosition
+
+ *   - Dialogue: StreamChat, StreamChatTryReallyHard, StreamComposer, StreamEdit
+
+ *   - Completion: StreamCpp, StreamNextCursorPrediction, CppConfig, CppAppend
+
  *   - Agent: InterfaceAgentInit, StreamInterfaceAgentStatus
- *   - 任务: TaskInit, TaskInfo, TaskStreamLog, TaskSendMessage
- *   - 知识库: KnowledgeBaseList, KnowledgeBaseAdd, AvailableDocs
- *   - 配置: ServerTime, HealthCheck, CppConfig, CppEditHistoryStatus
- *   - 遥测: ReportClientNumericMetrics, UpdateVscodeProfile, ReportFeedback
+ *   - Tasks: TaskInit, TaskInfo, TaskStreamLog, TaskSendMessage
+
+ *   - Knowledge Base: KnowledgeBaseList, KnowledgeBaseAdd, AvailableDocs
+
+ *   - Configuration: ServerTime, HealthCheck, CppConfig, CppEditHistoryStatus
+
+ *   - Telemetry: ReportClientNumericMetrics, UpdateVscodeProfile, ReportFeedback
+
  *
  * Transport: backendUrl (api2.cursor.sh)
- *   部分方法有独立 transport 覆盖:
+ *   Some methods have independent transport coverage:
+
  *     - streamNextCursorPrediction, getCppEditClassification, streamCpp → geoCppTransport
  *     - cppConfig → cppConfigTransport
  *     - cppEditHistoryAppend, cppAppend → telemTransport
  *     - streamStt, streamBugBotAgentic, streamUiBestOfNJudge → agenticComposerTransport
  *
- * 拦截策略 (与 ~/.ccursor/routes.json redirect 白名单配合):
- *   - AvailableModels: 双源合并 (上游官方订阅 + 本地 BYOK providers.json)
- *   - StreamChat / StreamUiApply / 其他被白名单覆盖的方法: 由各 stream 实现处理
- *   - 未列入白名单的方法: 不会到我们这里, 直通官方
+ * Interception strategy (in conjunction with ~/.ccursor/routes.json redirect whitelist):
+
+ *   - AvailableModels: dual source merge (upstream official subscription + local BYOK providers.json)
+
+ *   - StreamChat / StreamUiApply / other methods covered by the whitelist: handled by each stream implementation
+
+ *   - Methods not included in the whitelist: will not come to us, go directly to the official
+
  */
 import type { ConnectRouter } from '@connectrpc/connect'
 import { create } from '@bufbuild/protobuf'
@@ -43,11 +57,15 @@ import { enabledModelEntries } from '../../handlers/models/requestedModelId'
 import { logger } from '../../logger'
 
 /**
- * BYOK ON 模式下,客户端能命中我们这里就说明白名单生效中。
- * 直接返回 providers.json 整合后的本地 BYOK 模型列表,不再合并上游。
+ * In BYOK ON mode, if the client can hit us here, it means that the white list is in effect.
+
+ * Directly return the integrated local BYOK model list in providers.json and no longer merge the upstream.
+
  *
- * BYOK OFF 模式下,白名单不含 AvailableModels,这个 handler 根本不会被调用 ——
- * 客户端直接拿到官方真实订阅列表。
+ * In BYOK OFF mode, the whitelist does not contain AvailableModels, and this handler will not be called at all——
+
+ * The client directly gets the official real subscription list.
+
  */
 async function handleAvailableModels() {
   const byok = buildByokAvailableModels()
@@ -55,20 +73,26 @@ async function handleAvailableModels() {
   return create(AvailableModelsResponseSchema, {
     models: byok,
     modelNames: byok.map(m => m.name),
-    // feature config 给空 stub,Cursor 客户端遇到空 config 会用内置默认行为
+    // The feature config is given to an empty stub. When the Cursor client encounters an empty config, it will use the built-in default behavior.
+
     composerModelConfig: create(AvailableModelsResponse_FeatureModelConfigSchema, {}),
     cmdKModelConfig: create(AvailableModelsResponse_FeatureModelConfigSchema, {}),
     backgroundComposerModelConfig: create(AvailableModelsResponse_FeatureModelConfigSchema, {}),
     // subagentModelConfigs: map<string, FeatureModelConfig>
-    // 提供 explore 条目让 Settings > Subagents 显示 "Explore subagent model" 选择器
+    // Provide the explore entry to have Settings > Subagents display the "Explore subagent model" selector
+
     subagentModelConfigs: {
       explore: create(AvailableModelsResponse_FeatureModelConfigSchema, {}),
     },
-    // displayConfiguration — 覆盖客户端 localStorage 缓存的官方配置:
+    // displayConfiguration — Overrides the official configuration of the client's localStorage cache:
+
     //   routedModelViewConfig.hideRoutedModelView = true
-    //     → Auto toggle 不显示 (routedModelViewToNamedViewToggle 不存在)
-    //     → 即使 modelName="default" (Auto), picker 也回退到 named-model 列表
-    //   BYOK OFF 时此 handler 不被调用, 官方 server 返回含 Auto 的配置, 自动恢复。
+    //     → Auto toggle is not displayed (routedModelViewToNamedViewToggle does not exist)
+
+    //     → Even if modelName="default" (Auto), picker falls back to named-model list
+
+    //   When BYOK OFF, this handler is not called, the official server returns the configuration containing Auto, and automatically recovers.
+
     displayConfiguration: create(AvailableModelsResponse_ModelPickerDisplayConfigurationSchema, {
       routedModelViewConfig: create(AvailableModelsResponse_ModelPickerDisplayConfiguration_RoutedModelViewConfigSchema, {
         hideRoutedModelView: true,
@@ -79,16 +103,22 @@ async function handleAvailableModels() {
 }
 
 /**
- * GetDefaultModel — 从 providers.json 推送 BYOK 默认模型到 Composer + Cmd+K。
+ * GetDefaultModel — Push the BYOK default model from providers.json to Composer + Cmd+K.
+
  *
- * 客户端逻辑: nextDefaultSetDate > lastDefaultModelSetDate → setDefaultModel(model)
- * 返回空 {} = 不推送(客户端保留上次选择)。
+ * Client logic: nextDefaultSetDate > lastDefaultModelSetDate → setDefaultModel(model)
+
+ * Return empty {} = do not push (client retains last selection).
+
  *
- * 候选集必须与 AvailableModels 下发的启用集一致 —— 都走 isModelDefaultOn,
- * 否则会把选择器里根本没启用的模型推成默认模型。
+ * The candidate set must be consistent with the enabled set issued by AvailableModels —— isModelDefaultOn,
+
+ * Otherwise, models that are not enabled in the selector will be pushed to the default model.
+
  */
 export async function handleGetDefaultModel() {
-  // 与 "default" 占位名映射共用同一选择函数 (requestedModelId.ts), 两处永远指向同一个模型
+  // It shares the same selection function (requestedModelId.ts) with the "default" placeholder name mapping, and both places always point to the same model.
+
   const all = enabledModelEntries()
   const first = all[0]
   if (!first)
@@ -121,10 +151,14 @@ export default (router: ConnectRouter) => {
     cppEditHistoryStatus: async () => ({ on: true, onlyIfExplicit: true }),
     availableDocs: async () => ({ docs: [] }),
 
-    // ── KnowledgeBase (设置页 "User Rules") ──
-    // 官方服务端把 items 存在用户账户云端,BYOK 用本地 knowledge-base.json 替代。
-    // parseRunRequest 侧会在每次 Agent 请求时把这些 items 合入 userRules,
-    // 让客户端设置页填的规则真正作用到 Agent。
+    // ── KnowledgeBase (Settings page "User Rules") ──
+
+    // The official server stores items in the user account cloud, and BYOK uses local knowledge-base.json instead.
+
+    // The parseRunRequest side will combine these items into userRules every time the Agent requests it.
+
+    // Let the client set the page filling rules to actually affect the Agent.
+
     knowledgeBaseList: async () => {
       const items = listKnowledgeItems()
       return {

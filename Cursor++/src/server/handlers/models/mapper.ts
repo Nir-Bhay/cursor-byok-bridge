@@ -1,15 +1,23 @@
 /**
- * 模型映射器 — 基于 providersStore 反向索引
+ * Model mapper — based on providersStore inverted index
+
  *
- * 输入: 客户端发起请求时的 modelName (来自 ModelDetails.modelName 或 chat 请求)
- * 输出: ResolvedModel { provider, model, apiModel, thinking, context... }
+ * Input: modelName when the client initiates the request (from ModelDetails.modelName or chat request)
+
+ * Output: ResolvedModel { provider, model, apiModel, thinking, context... }
+
  *
- * 命中失败:
- *   未在 providers.json 中登记的 modelId 直接抛 ModelNotFoundError,
- *   由上游 handler 转换为客户端可见的 "模型未找到" 错误响应 —
- *   绝不静默 fallback 到 anthropic 触发错误请求,避免调用者误以为模型可用。
+ * Hit failed:
+
+ *   ModelId not registered in providers.json directly throws ModelNotFoundError,
+
+ *   Translated by the upstream handler into a client-visible "model not found" error response —
+
+ *   Never silently fallback to anthropic to trigger error requests to prevent callers from mistakenly thinking that the model is available.
+
  *
- *   不做任何前缀推断 — 用户必须在 ~/.ccursor/providers.json 里自行登记模型。
+ *   No prefix inference is done - users must register the model themselves in ~/.ccursor/providers.json.
+
  */
 import type { ProviderEntry, ProviderModel, ProviderType, ThinkingLevel } from '../../data/defaults'
 import { lookupModel } from '../../config/providersStore'
@@ -38,25 +46,33 @@ export interface ResolvedModel extends ModelContextMetadata {
   thinkingLevel?: ThinkingLevel
   thinkingBudgetTokens?: number
   maxOutputTokens: number
-  /** 不向 LLM 发送 max_output_tokens (仅 openai-responses) */
+  /** Do not send max_output_tokens to LLM (openai-responses only) */
+
   noMaxTokens?: boolean
   serviceTier?: 'priority'
   anthropicBetas?: string[]
 }
 
-// 不再提供 provider 级默认 contextTokenLimit —— 用户必须在 ProviderModel 上显式填写。
-// 未填时 fallback 到 0, Cursor UI 的上下文进度条会显示 0/0 提示用户配置。
+// The provider-level default contextTokenLimit is no longer provided - the user must fill it in explicitly on the ProviderModel.
+
+// If it is not filled in, it will fallback to 0, and the context progress bar of Cursor UI will display 0/0 to prompt the user to configure.
+
 const UNSET_CONTEXT_LIMIT = 0
 
 /**
- * 主入口: modelId → ResolvedModel
+ * Main entrance: modelId → ResolvedModel
+
  *
- * 未登记直接抛 ModelNotFoundError, 不做前缀猜测, 也不 fallback 到 anthropic。
- * 上游 handler 应在 try/catch 中捕获此错, 构造对应的客户端错误响应。
+ * If it is not registered, a ModelNotFoundError will be thrown directly without prefix guessing or fallback to anthropic.
+
+ * The upstream handler should capture this error in try/catch and construct the corresponding client error response.
+
  */
 export function resolveModel(modelId: string): ResolvedModel {
-  // 客户端占位名 ("default" / "auto" / 空) → providers.json 默认模型。
-  // 具体 id 原样查找, 不做前缀推断。
+  // Client placeholder name ("default" / "auto" / empty) → providers.json Default model.
+
+  // The specific ID is searched as it is without prefix inference.
+
   const effectiveModelId = resolveRequestedModelId(modelId)
   const hit = lookupModel(effectiveModelId)
   if (!hit) {

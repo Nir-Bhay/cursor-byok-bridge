@@ -1,23 +1,35 @@
 /**
  * Anthropic Claude Provider
  *
- * 实现 LLMProvider 接口，封装 @anthropic-ai/sdk。
+ * Implement the LLMProvider interface and encapsulate @anthropic-ai/sdk.
+
  *
- * 思考模式分支 (Claude 4.x / 4.5 / 4.6):
- *   1. 用户配了 thinkingLevel →
+ * Thinking Pattern Branch (Claude 4.x / 4.5 / 4.6):
+
+ *   1. The user is configured with thinkingLevel →
+
  *        thinking: { type: 'adaptive' } + output_config: { effort }
- *        适用于 Claude Opus 4.5 / Opus 4.6 / Sonnet 4.6 (官方 "adaptive thinking + effort" 姿势)
- *   2. 用户配了 thinkingBudgetTokens →
+ *        Applicable to Claude Opus 4.5 / Opus 4.6 / Sonnet 4.6 (official "adaptive thinking + effort" posture)
+
+ *   2. The user is equipped with thinkingBudgetTokens →
+
  *        thinking: { type: 'enabled', budget_tokens: N }
- *        适用于老 4.x (没有 effort 参数) 或手动控制 budget 的场景
- *   3. 都没配但 thinking:true →
+ *        Applicable to old 4.x (without effort parameter) or manual budget control scenarios
+
+ *   3. Neither is worthy but thinking:true →
+
  *        fallback: thinking: { type: 'enabled', budget_tokens: min(maxTokens-1, 32768) }
- *        保留旧行为,兼容未升级配置
+ *        Retain the old behavior and be compatible with non-upgraded configurations
+
  *
- * Level → effort 映射:
- *   minimal → low (Anthropic 没有 minimal 档)
- *   low / medium / high → 同名
- *   xhigh → max  (只在 4.6 可用)
+ * Level → effort mapping:
+
+ *   minimal → low (Anthropic does not have a minimal file)
+
+ *   low / medium / high → same name
+
+ *   xhigh → max (only available in 4.6)
+
  */
 import Anthropic from '@anthropic-ai/sdk';
 import type { ProviderEntry } from '../../data/defaults';
@@ -33,7 +45,7 @@ type AnthropicEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 function mapThinkingLevelToAnthropicEffort(level: NonNullable<LLMStreamRequest['thinkingLevel']>): AnthropicEffort {
     switch (level) {
-        case 'minimal': return 'low';     // Anthropic 无 minimal,降级
+        case 'minimal': return 'low';     // Anthropic no minimal, downgrade
         case 'low': return 'low';
         case 'medium': return 'medium';
         case 'high': return 'high';
@@ -98,8 +110,10 @@ export class AnthropicProvider implements LLMProvider {
             params.tools = tools;
         }
 
-        // effort 参数官方允许独立于 thinking 使用 (控制整体 token 消耗 + tool 调用详略),
-        // 因此 thinkingLevel 不受 request.thinking 的 gate 限制 —— 只要配了就发。
+        // The effort parameter is officially allowed to be used independently of thinking (controlling overall token consumption + tool call details omitted),
+
+        // Therefore, thinkingLevel is not restricted by the gate of request.thinking - it will be sent as long as it is configured.
+
         if (request.thinkingLevel) {
             params.output_config = {
                 effort: mapThinkingLevelToAnthropicEffort(request.thinkingLevel),
@@ -109,16 +123,19 @@ export class AnthropicProvider implements LLMProvider {
         if (request.thinking) {
             const maxTok = request.maxTokens ?? 8192;
             if (request.thinkingLevel) {
-                // 4.5-opus / 4.6+ 的 adaptive thinking + effort 组合 (effort 上面已发)
+                // 4.5-opus / 4.6+ adaptive thinking + effort combination (effort has been posted above)
+
                 params.thinking = { type: 'adaptive' };
             }
             else if (request.thinkingBudgetTokens !== undefined) {
-                // 老路径: 显式 budget_tokens (clamp 到 [1024, maxTokens-1])
+                // Old path: explicit budget_tokens (clamp to [1024, maxTokens-1])
+
                 const clamped = Math.max(1024, Math.min(request.thinkingBudgetTokens, maxTok - 1));
                 params.thinking = { type: 'enabled', budget_tokens: clamped };
             }
             else {
-                // 默认 fallback —— 保持旧行为 (legacy budget)
+                // Default fallback - keep old behavior (legacy budget)
+
                 params.thinking = {
                     type: 'enabled',
                     budget_tokens: Math.min(maxTok - 1, 32768),
@@ -126,7 +143,8 @@ export class AnthropicProvider implements LLMProvider {
             }
         }
 
-        // 构建 beta headers: thinking → interleaved-thinking, 1M context 等按需追加
+        // Build beta headers: thinking → interleaved-thinking, 1M context, etc. Add as needed
+
         const betas: string[] = [];
         if (request.thinking)
             betas.push('interleaved-thinking-2025-05-14');
@@ -200,8 +218,10 @@ export class AnthropicProvider implements LLMProvider {
             type: 'done',
             stopReason: finalMessage.stop_reason ?? 'end_turn',
             usage: {
-                // Anthropic 的 input_tokens 不含缓存读写, 三者互不相交; 加起来才是整个 prompt 的规模,
-                // 与 OpenAI / Gemini 的口径 (prompt 总数, 缓存是其子集) 一致。
+                // Anthropic's input_tokens does not include cached reading and writing, and the three are disjoint; the total size of the entire prompt is
+
+                // Consistent with OpenAI/Gemini's caliber (total number of prompts, cache is a subset).
+
                 inputTokens: finalMessage.usage.input_tokens + cacheRead + cacheWrite,
                 outputTokens: finalMessage.usage.output_tokens,
                 cacheReadTokens: cacheRead || undefined,

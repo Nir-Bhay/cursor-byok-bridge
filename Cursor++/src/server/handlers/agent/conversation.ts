@@ -1,20 +1,32 @@
 /**
- * 对话历史管理 — KV Blob Store 协议
+ * Conversation History Management — KV Blob Store Protocol
+
  *
- * 遵循 Cursor 官方协议，通过 KV Blob Store 与客户端交互维护对话历史：
+ * Follow the official Cursor protocol and maintain the conversation history by interacting with the client through KV Blob Store:
+
  *
- * 第一轮 (conversationState.turns = []):
- *   Server 构造 system/user blob → 发送 setBlobArgs → Client 存储 → 回复 setBlobResult
- *   LLM 响应后 Server 构造 assistant blob → 发送 setBlobArgs → Client 存储
- *   Server 在 checkpoint 中返回所有 blobIds 作为 rootPromptMessagesJson
+ * First round (conversationState.turns = []):
+
+ *   Server constructs system/user blob → sends setBlobArgs → Client stores → replies setBlobResult
+
+ *   After LLM responds, Server constructs assistant blob → sends setBlobArgs → Client stores
+
+ *   Server returns all blobIds in checkpoint as rootPromptMessagesJson
+
  *
- * 第二轮+ (conversationState.turns = [blobId1, blobId2, ...]):
- *   Server 发送 getBlobArgs 请求取回每个 blob
- *   Client 通过 getBlobResult 返回 blob 内容
- *   Server 解码所有 blob → 重建 messages 数组
- *   追加当前用户消息 → 调用 LLM
+ * Second round + (conversationState.turns = [blobId1, blobId2, ...]):
+
+ *   Server sends getBlobArgs request to retrieve each blob
+
+ *   Client returns blob content through getBlobResult
+
+ *   Server decodes all blobs → rebuilds messages array
+
+ *   Append current user message → call LLM
+
  *
- * Blob 格式 (base64 编码的 JSON):
+ * Blob format (base64 encoded JSON):
+
  *   { "role": "system", "content": "..." }
  *   { "role": "user", "content": "..." }
  *   { "role": "assistant", "content": [...] | "..." }
@@ -22,7 +34,8 @@
 import type { LLMMessage, LLMContentBlock } from '../llm/types';
 import { logger } from '../../logger';
 
-/** 从 blob JSON 解码为 LLMMessage */
+/** Decode from blob JSON to LLMMessage */
+
 export function blobToMessage(blobData: Uint8Array): LLMMessage | null {
     try {
         const json = Buffer.from(blobData).toString('utf-8');
@@ -37,17 +50,21 @@ export function blobToMessage(blobData: Uint8Array): LLMMessage | null {
     }
 }
 
-/** 将 LLMMessage 编码为 blob data */
+/** Encode LLMMessage into blob data */
+
 export function messageToBlob(msg: { role: string; content: string | LLMContentBlock[] }): Uint8Array {
     const json = JSON.stringify(msg);
     return new TextEncoder().encode(json);
 }
 
 /**
- * 从 blob 列表重建对话 messages 数组
+ * Rebuild conversation messages array from blob list
+
  *
- * @param blobs - Client 返回的 getBlobResult 内容，按 turns 顺序
- * @returns LLMMessage 数组
+ * @param blobs - Contents of getBlobResult returned by Client, in turns order
+
+ * @returns LLMMessage array
+
  */
 export function rebuildMessagesFromBlobs(blobs: Uint8Array[]): LLMMessage[] {
     const messages: LLMMessage[] = [];

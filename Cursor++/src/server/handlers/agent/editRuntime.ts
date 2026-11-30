@@ -1,14 +1,20 @@
 /**
- * editToolCall 运行时
+ * editToolCall runtime
+
  *
- * 编辑类工具的权威执行流：
+ * Authoritative execution flow of editing tools:
+
  *   1. toolCallStarted → EditArgs { path, streamContent? }
- *   2. readArgs exec → Client 读取真实 workspace 文件
- *   3. Server 基于 client readResult 应用 EditPlan
- *   4. writeArgs exec → Client 写入真实 workspace 文件
+ *   2. readArgs exec → Client reads the real workspace file
+
+ *   3. Server applies EditPlan based on client readResult
+
+ *   4. writeArgs exec → Client writes the real workspace file
+
  *   5. toolCallCompleted → { success/error }
  *
- * Server 不再用本地 fs 预读/预计算。文件内容以 Client readResult 为准。
+ * Server no longer uses local fs for pre-reading/pre-computing. The file content is subject to Client readResult.
+
  */
 
 import type { AgentServerMessage } from '../../gen/agent_v1_pb';
@@ -162,10 +168,13 @@ function extractWriteError(execClientFrame: Record<string, unknown> | null): str
 }
 
 /**
- * 经客户端 write 执行器 (exec writeArgs) 在工作区所在机器上写文件, 不伴随 editToolCall 渲染。
+ * The file is written on the machine where the workspace is located through the client write executor (exec writeArgs), without accompanying editToolCall rendering.
+
  *
- * 供服务端需要「像 agent-exec 那样落盘」的场景复用 (GetDynamicTools 大结果溢写): BYOK server 只运行在本机,
- * 远端窗口里本机路径对 agent-exec 不存在。返回客户端回报的实际写入路径, 失败返回原因。
+ * For reuse in scenarios where the server needs to "drop to disk like agent-exec" (GetDynamicTools large result overflow): BYOK server only runs on the local machine,
+
+ * The local path to agent-exec does not exist in the remote window. Returns the actual writing path reported by the client, and the reason for failure.
+
  */
 export async function* writeFileViaClient(params: {
     session: AgentSession | null;
@@ -173,7 +182,8 @@ export async function* writeFileViaClient(params: {
     path: string;
     fileText: string;
     toolCallId: string;
-    /** exec 流标识后缀: `${toolCallId}-${execLabel}` */
+    /** exec stream identifier suffix: `${toolCallId}-${execLabel}` */
+
     execLabel: string;
 }): AsyncGenerator<AgentServerMessage, { path: string } | { error: string }, void> {
     if (!params.session) return { error: 'no session to deliver writeArgs' };

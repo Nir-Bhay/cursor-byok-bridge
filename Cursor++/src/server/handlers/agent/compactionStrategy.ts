@@ -16,11 +16,14 @@ import { isPreambleUserMessage } from './historyManager';
 
 export interface CompactionPlan {
     leading: HistoryEntry[];
-    /** 交给模型写成摘要的部分 */
+    /** Give it to the model to write the summary */
+
     summarizeEntries: HistoryEntry[];
-    /** 其中被摘要取代的那些。钉在 tail 开头的用户指令两边都在, 不算 (见 planCompaction) */
+    /** those which are superseded by abstracts. User instructions pinned at the beginning of tail are present on both sides, not counted (see planCompaction) */
+
     replacedEntries: HistoryEntry[];
-    /** 摘要之后原样保留的部分 */
+    /** The part left as is after the abstract */
+
     keepTail: HistoryEntry[];
 }
 
@@ -34,16 +37,24 @@ export interface CompactionArtifacts {
 }
 
 /**
- * 被摘要吞掉的 MCP schema 占位符。
+ * MCP schema placeholder swallowed by digest.
+
  *
- * GetDynamicTools 返回的是工具 schema —— 事实性数据,不是对话历史。
- * 把它原样喂给摘要器有两个害处:
- *   1. 单次 namespace 查询约 6k tokens,白白撑大 summary prompt
- *   2. 摘要成自然语言后 schema 精度丢失,而 LLM 会"记得"自己查过这些工具,
- *      于是拿着编造的参数去调 CallDynamicTool
+ * GetDynamicTools returns the tool schema - factual data, not conversation history.
+
+ * Feeding it as-is to the summarizer has two harmful effects:
+
+ *   1. A single namespace query requires about 6k tokens, which is a waste of time summary prompt
+
+ *   2. After the summary is converted into natural language, the schema accuracy is lost, and LLM will "remember" that it has checked these tools.
+
+ *      So I took the fabricated parameters and adjusted CallDynamicTool.
+
  *
- * 好在 <dynamic_tools> 段在 system prompt 里,compaction 的 leading 会完整保留 ——
- * namespace 清单不丢,只丢 schema。所以这里显式告诉后续轮次"重查一次"即可。
+ * Fortunately, the <dynamic_tools> section is in the system prompt, and the leading of compaction will be completely retained——
+
+ * The namespace list is not lost, only the schema. So here you can explicitly tell subsequent rounds to "check again".
+
  */
 const DYNAMIC_TOOLS_SCHEMA_PLACEHOLDER
     = '<tool schemas omitted from summary — call GetDynamicTools again before using these tools>';
@@ -59,8 +70,10 @@ export function formatMessageForSummary(message: LLMMessage): string {
 
     if (typeof message.content === 'string') {
         const text = message.content.trim();
-        // OpenAI/Gemini 形态: 工具结果是 role='tool' 的字符串消息。
-        // 只拦 GetDynamicTools,其余保持原有输出格式不动。
+        // OpenAI/Gemini form: tool result is a string message with role='tool'.
+
+        // Only block GetDynamicTools, and keep the original output format unchanged.
+
         if (message.role === 'tool' && message.toolName === 'GetDynamicTools')
             lines.push(formatToolResultForSummary(message.toolName, text));
         else if (text)
@@ -78,7 +91,8 @@ export function formatMessageForSummary(message: LLMMessage): string {
                     lines.push(`[tool call] ${block.name} ${JSON.stringify(block.input)}`);
                     break;
                 case 'tool_result':
-                    // Anthropic 形态: 工具结果是 user 消息里的 content block
+                    // Anthropic form: The tool result is the content block in the user message
+
                     lines.push(formatToolResultForSummary(block.toolName ?? block.toolUseId, block.content));
                     break;
             }
@@ -89,12 +103,15 @@ export function formatMessageForSummary(message: LLMMessage): string {
     return text ? `${message.role}:\n${text}` : '';
 }
 
-/** U+2E80 起是中日韩文字 (及其后的全角符号、谚文等) 所在的区段 */
+/** Starting from U+2E80 is the section where Chinese, Japanese, and Korean characters (and subsequent full-width symbols, proverbs, etc.) are located */
+
 const CJK_START = 0x2E80;
 
 /**
- * 拉丁文字和代码大约 4 个字符一个 token; 中日韩文字大约一个字一个 token,
- * 一律按 ÷4 会把中文低估到实际的三分之一。
+ * Latin characters and codes require approximately 4 characters per token; Chinese, Japanese and Korean characters require approximately 1 character per token,
+
+ * Pressing ÷4 consistently will underestimate Chinese to one-third of its actual value.
+
  */
 export function estimateTextTokens(text: string): number {
     let wideChars = 0;
@@ -113,8 +130,10 @@ function estimateEntriesTokens(entries: HistoryEntry[]): number {
 }
 
 /**
- * tail (body 从 start 起的部分) 超出 budget 时, 把最旧的一轮 —— 一条非 tool 消息连同紧跟它的
- * tool 结果 —— 整轮让给摘要, 直到装得下。最后一轮始终保留, 模型续写要用。返回 tail 新的起点。
+ * When the tail (the part of the body from start) exceeds the budget, the oldest round - a non-tool message together with the following
+
+ * tool Result - give the entire round to the abstract until it can fit. The last round is always retained and is needed for model continuation. Return tail to a new starting point.
+
  */
 function fitTailToBudget(body: HistoryEntry[], start: number, budget: number): number {
     while (estimateEntriesTokens(body.slice(start)) > budget) {
@@ -151,26 +170,37 @@ export function planCompaction(entries: HistoryEntry[], contextTokenLimit = 0): 
         summarizeCount = Math.max(0, body.length - keepTailCount);
     }
 
-    // tool 配对完整性: 确保切分点不在 tool call/result 之间。
+    // tool pairing integrity: ensure that the split point is not between tool call/result.
+
     //
-    // 消息序列: assistant(tool_use:A) → tool(result:A) → assistant(tool_use:B) → tool(result:B)
+    // Message sequence: assistant(tool_use:A) → tool(result:A) → assistant(tool_use:B) → tool(result:B)
+
     //
-    // 如果 keepTail 以 tool role 开头, 其配对的 assistant(tool_use) 在 summarize 侧,
-    // 发给 OpenAI 时报 "No tool call found for function call output"。
+    // If keepTail starts with tool role, its paired assistant(tool_use) is on the summarize side,
+
+    // Send "No tool call found for function call output" to OpenAI.
+
     //
-    // 退到所属的 assistant 即止: 它的 tool results 都排在它后面, 已经在 tail 里。
-    // 再往前退会把更早的工具轮次逐个拉回 tail, 长工具链里一条也压不掉。
+    // Just exit to the assistant to which it belongs: its tool results are all listed behind it and are already in tail.
+
+    // Going further forward will pull the earlier tool rounds back to the tail one by one, and no one in the long tool chain can be removed.
+
     while (body[summarizeCount]?.message.role === 'tool' && summarizeCount > 0)
         summarizeCount--;
 
-    // 条数挡不住体积: 几条巨型工具结果就能让 tail 贴着触发线, 压完下一轮又触发。
+    // The number of tools cannot stop the size: a few giant tools can make the tail close to the trigger line, and the next round will be triggered again.
+
     const tailBudget = contextTokenLimit > 0 ? contextTokenLimit * COMPACTION_TAIL_BUDGET_RATIO : Infinity;
     summarizeCount = fitTailToBudget(body, summarizeCount, tailBudget);
 
-    // 用户的指令要有原文留在压缩后的历史里: 摘要是转述, 可能走样 (官方客户端的切分同样会回溯保留它)。
-    // 长工具链里本轮的指令早已落在摘要一侧 —— tail 里有内容却没有用户消息时, 把最后一条指令的原文钉在
-    // tail 开头, 它占的体积从 tail 的预算里出。摘要一侧照样有它: 摘要要对着任务来写。
-    // 指令自己就超出预算的只靠摘要转述, 否则它永远压不掉。tail 是空的就不钉: 那条指令已经答完了。
+    // The original text of the user's instructions must be retained in the compressed history: the summary is a paraphrase and may be out of shape (the official client's segmentation will also preserve it retroactively).
+
+    // In the long tool chain, the current round of instructions has already fallen on the summary side - when there is content in tail but no user messages, the original text of the last instruction is pinned to
+
+    // It starts with tail, and the volume it occupies comes from the budget of tail. There is still this on the abstract side: The abstract should be written facing the task.
+
+    // The instruction itself will exceed the budget only by summarizing it, otherwise it will never be suppressed. If tail is empty, it will not be nailed: that instruction has been answered.
+
     const tail = body.slice(summarizeCount);
     const lastInstruction = tail.length === 0 || tail.some(isUserInstruction)
         ? undefined
@@ -181,21 +211,24 @@ export function planCompaction(entries: HistoryEntry[], contextTokenLimit = 0): 
     const summarizeEntries = body.slice(0, summarizeCount);
     const replacedEntries = summarizeEntries.filter(entry => !pinned.includes(entry));
 
-    // 被取代的只有上一次压缩留下的摘要 (或者什么都没有) 时没有东西可压: 再调一次模型只会得到摘要的摘要。
+    // What is replaced is only the digest left over from the previous compression (or nothing) when there is nothing to compress: tuning the model again will only get the digest of the digest.
+
     if (replacedEntries.every(isSummaryEntry))
         return { leading, summarizeEntries: [], replacedEntries: [], keepTail: body };
 
     return { leading, summarizeEntries, replacedEntries, keepTail: [...pinned, ...body.slice(summarizeCount)] };
 }
 
-/** 用户自己写的消息 —— 不算 tool_result 的载体, 也不算只带图片的附件消息。只看形态: 历史修复把落单的工具结果改写成的 user 文本也算。 */
+/** Messages written by users themselves - not counting tool_result carriers, nor attachment messages with only pictures. Only look at the form: historical repairs that rewrite the tool results of placing orders into user text are also included. */
+
 function isUserInstruction(entry: HistoryEntry): boolean {
     const { role, content } = entry.message;
     return role === 'user'
         && (typeof content === 'string' ? content.trim().length > 0 : content.some(block => block.type === 'text'));
 }
 
-/** 摘要消息的固定开头。历史重新编码后 providerOptions 上的 isSummary 标记会丢, 只有内容还认得出来。 */
+/** Fixed beginning of summary message. After the history is re-encoded, the isSummary tag on providerOptions will be lost, and only the content will still be recognized. */
+
 const SUMMARY_MESSAGE_PREFIX = 'Previous conversation summary:\n';
 
 function isSummaryEntry(entry: HistoryEntry): boolean {
@@ -221,7 +254,8 @@ export function createCompactionArtifacts(params: {
     });
     cacheBlob(summaryBlob.blobId, summaryBlob.blobData);
 
-    // 归档记的是被摘要取代的消息, 上一次压缩留下的摘要不算
+    // The archive records the messages replaced by digests, and the digests left by the last compression are not counted.
+
     const archiveSourceBlobIds = params.plan.replacedEntries
         .filter(entry => !isSummaryEntry(entry))
         .map(entry => entry.blobId);

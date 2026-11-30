@@ -6,13 +6,13 @@ it('parseRunRequest extracts prependUserMessages for mid-conversation replay', (
     runRequest: {
       conversationId: 'conv-1',
       prependUserMessages: [
-        { text: '列出所有工具列表', messageId: 'm1' },
-        { text: '安排计划测试每个工具', messageId: 'm2' },
+        { text: 'List all tools', messageId: 'm1' },
+        { text: 'Schedule a plan to test each tool', messageId: 'm2' },
       ],
       action: {
         userMessageAction: {
           userMessage: {
-            text: '最开始我说了什么',
+            text: 'What did I say at the beginning',
             mode: 'AGENT_MODE_AGENT',
           },
           requestContext: {},
@@ -22,11 +22,11 @@ it('parseRunRequest extracts prependUserMessages for mid-conversation replay', (
     },
   })
 
-  expect(parsed.userText).toBe('最开始我说了什么')
+  expect(parsed.userText).toBe('What did I say at the beginning')
   expect(parsed.prependUserMessages.length).toBe(2)
   expect(parsed.prependUserMessages.map(message => message.text)).toEqual([
-    '列出所有工具列表',
-    '安排计划测试每个工具',
+    'List all tools',
+    'Schedule a plan to test each tool',
   ])
 })
 
@@ -177,7 +177,7 @@ it('buildMessages produces official-style system and structured user content', (
       action: {
         userMessageAction: {
           userMessage: {
-            text: '帮我检查这个项目',
+            text: 'Check this project for me',
             mode: 'AGENT_MODE_AGENT',
           },
           requestContext: {
@@ -232,7 +232,8 @@ it('buildMessages produces official-style system and structured user content', (
   expect(preambleUserContent).toMatch(/<user_rules/)
   expect(preambleUserContent).toMatch(/Always reply in Chinese/)
   expect(preambleUserContent).toMatch(/<always_applied_workspace_rules/)
-  // fileGlobbed 正文不预载，读取匹配文件后才通过 related_cursor_rules 注入。
+  // The fileGlobbed text is not preloaded, and the matching file is read before being injected through related_cursor_rules.
+
   expect(preambleUserContent).not.toMatch(/Use pnpm/)
   expect(preambleUserContent).toMatch(/<agent_requestable_workspace_rules/)
   expect(preambleUserContent).toMatch(/fullPath="\/skills\/review\.md"/)
@@ -240,6 +241,6 @@ it('buildMessages produces official-style system and structured user content', (
   expect(preambleUserContent).not.toMatch(/<agent_skills>/)
   expect(preambleUserContent).not.toMatch(/<user_query>/)
 
-  expect(currentUserContent).toMatch(/<user_query>\s*帮我检查这个项目\s*<\/user_query>/)
+  expect(currentUserContent).toMatch(/<user_query>\s*Check this project for me\s*<\/user_query>/)
   expect(currentUserContent).not.toMatch(/<agent_skills>|<rules>|<user_info>/)
 })

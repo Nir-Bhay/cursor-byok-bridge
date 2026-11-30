@@ -1,8 +1,11 @@
 /**
- * Cursor Agent 内置工具定义
+ * Cursor Agent built-in tool definition
+
  *
- * 统一从 tool registry 导出，按 provider 分化返回不同的工具列表。
- * 避免 LLM schema、名称别名、Cursor tool type 在多个文件中重复维护。
+ * Export from tool registry uniformly, and return different tool lists according to provider.
+
+ * Avoid duplicate maintenance of LLM schema, name alias, and Cursor tool type in multiple files.
+
  */
 import type { LLMTool } from '../llm/types';
 import type { ProviderType } from '../../data/defaults';

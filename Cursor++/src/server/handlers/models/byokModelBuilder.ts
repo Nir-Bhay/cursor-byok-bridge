@@ -1,12 +1,18 @@
 /**
- * 把 providersStore 里的 BYOK 模型转换成 Cursor AvailableModelsResponse_AvailableModel proto。
+ * Convert the BYOK model in providersStore to Cursor AvailableModelsResponse_AvailableModel proto.
+
  *
- * 关键约定:
- *   - name = ProviderModel.id (不加前缀,跨 provider 重名由 providersStore first-wins)
+ * Key Agreements:
+
+ *   - name = ProviderModel.id (without prefix, duplicate names across providers are caused by providersStore first-wins)
+
  *   - isUserAdded = false
- *   - serverModelName = ProviderModel.id (客户端 getServerModelName 回传此值)
- *   - 有 parameters 配置时生成 parameterDefinitions + 笛卡尔积 variants (Edit 面板)
- *   - 无 parameters 时单 variant (向后兼容,无 Edit 按钮)
+ *   - serverModelName = ProviderModel.id (client getServerModelName returns this value)
+
+ *   - Generate parameterDefinitions + Cartesian product variants (Edit panel) when parameters are configured
+
+ *   - Single variant without parameters (backward compatibility, no Edit button)
+
  */
 import type { ProviderEntry, ProviderModel, ProviderType, ThinkingLevel } from '../../data/defaults'
 import type { RequestedModel_ModelParameterValue } from '../../gen/agent_v1_pb'
@@ -69,7 +75,8 @@ function formatContextDisplay(ctx: number): string {
   return `${Math.round(ctx / 1000)}K`
 }
 
-// ── parameterDefinitions 构建 ──
+// ── parameterDefinitions build ──
+
 
 function pv(id: string, value: string): RequestedModel_ModelParameterValue {
   return create(RequestedModel_ModelParameterValueSchema, { id, value })
@@ -190,7 +197,8 @@ function buildParameterDefinitions(
   return { defs, axes }
 }
 
-// ── 笛卡尔积 variant 生成 ──
+// ── Cartesian product variant generation ──
+
 
 interface VariantCombo {
   params: Map<string, string>
@@ -222,8 +230,10 @@ function buildVariantSuffix(combo: VariantCombo, providerType: ProviderType, con
   const fast = combo.params.get('fast')
   const context = combo.params.get('context')
 
-  // thinking segment: effort/budget 隐含 thinking 状态(无需 thinking 轴也显示);
-  // thinking='false' 时不显示(用户在 Quick Switch 里关了 thinking)
+  // thinking segment: effort/budget implies thinking status (displayed without thinking axis);
+
+  // It is not displayed when thinking='false' (the user has turned off thinking in Quick Switch)
+
   const thinkingOff = thinking === 'false'
   if (reasoning && reasoning !== 'none') {
     segments.push(`:icon-brain: ${LEVEL_LABELS[reasoning] ?? reasoning}`)
@@ -241,8 +251,10 @@ function buildVariantSuffix(combo: VariantCombo, providerType: ProviderType, con
   if (fast === 'true')
     segments.push('Fast')
 
-  // context: combo 有 context 轴 → 完全由选中值决定(272K 不显示, 1M 显示);
-  // combo 无 context 轴 → 从 model.contextTokenLimit 兜底(≥1M 才显示)
+  // context: combo has context axis → completely determined by the selected value (272K is not displayed, 1M is displayed);
+
+  // combo without context axis → from model.contextTokenLimit (displayed only if ≥1M)
+
   if (context) {
     const label = formatContextLabel(Number(context))
     if (label)
@@ -310,7 +322,8 @@ function comboToStringRepr(modelId: string, combo: VariantCombo): string {
   return `${modelId}[${parts.join(',')}]`
 }
 
-// ── 单 variant (无 parameters) 的 legacy 路径 ──
+// ── Legacy path with single variant (no parameters) ──
+
 
 function buildLegacySuffix(model: ProviderModel): string | null {
   const segments: string[] = []
@@ -338,8 +351,10 @@ function buildLegacyParamValues(model: ProviderModel): RequestedModel_ModelParam
   const values: RequestedModel_ModelParameterValue[] = []
   if (model.thinking)
     values.push(pv('thinking', 'true'))
-  // level/budget 受 thinking 门控: thinking=false 时不回传,
-  // 避免 parseRunRequest 的 effort/budget 隐含规则误开 thinking
+  // level/budget is gated by thinking: no return is made when thinking=false.
+
+  // Avoid accidentally opening the effort/budget implicit rules of parseRunRequest thinking
+
   if (model.thinking && model.thinkingLevel)
     values.push(pv('level', model.thinkingLevel))
   if (model.thinking && model.thinkingBudgetTokens !== undefined && model.thinkingBudgetTokens > 0)
@@ -365,7 +380,8 @@ function buildLegacyStringRepr(model: ProviderModel): string {
   return `${model.id}[${parts.join(',')}]`
 }
 
-// ── 主构建 ──
+// ── Main build ──
+
 
 function wrapDisplayName(base: string, suffix: string | null): string {
   if (!suffix)

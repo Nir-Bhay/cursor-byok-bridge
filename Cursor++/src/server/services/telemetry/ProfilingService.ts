@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.ProfilingService — 性能剖析上报
+ * aiserver.v1.ProfilingService — performance analysis reporting
+
  *
- * 1 方法:
- *   - SubmitProfile (unary) — 提交性能剖析数据
+ * 1 method:
+
+ *   - SubmitProfile (unary) — Submit profiling data
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

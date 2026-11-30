@@ -188,7 +188,8 @@ function normalizePath(value: string): string {
   return value.replace(/\\/g, '/').replace(/\/+$/g, '')
 }
 
-/** .cursor/rules 下的规则以包含该目录的 workspace 为作用域。 */
+/** The rules under .cursor/rules are scoped to the workspace containing the directory. */
+
 export function ruleWorkspaceRoot(fullPath: string): string {
   const normalized = posix.normalize(normalizePath(fullPath))
   const segments = posix.dirname(normalized).split('/')
@@ -209,7 +210,8 @@ function isInsidePath(target: string, root: string): boolean {
     : normalizedTarget === normalizedRoot || normalizedTarget.startsWith(`${normalizedRoot}/`)
 }
 
-/** 官方 WK: fileGlobbed 与嵌套 workspace global rule 随 Read 结果自动附加。 */
+/**Official WK: fileGlobbed and nested workspace global rules are automatically appended with the Read results. */
+
 export function isAutoAttachedRule(rule: ParsedCursorRule, workspacePaths: string[]): boolean {
   if (rule.kind === 'fileGlobbed')
     return true
@@ -257,7 +259,8 @@ export interface CategorizedCursorRules {
   skills: ParsedAgentSkill[]
 }
 
-/** 对齐 agent-exec UX()/SK() 的 Rule/Skill 分类。 */
+/** Align Rule/Skill categories for agent-exec UX()/SK(). */
+
 export function categorizeCursorRules(params: {
   rules: Array<Record<string, unknown>>
   nonFileRules?: Array<Record<string, unknown>>
@@ -388,7 +391,8 @@ export function applyRuleContext(params: {
     params.parsed.cloudRule = params.cloudRule
 }
 
-/** Skill 根目录，用于按 workspace/glob 提示关联 Skill。 */
+/** Skill root directory, used to associate skills according to workspace/glob prompts. */
+
 export function skillWorkspaceRoot(fullPath: string): string {
   const normalized = posix.normalize(normalizePath(fullPath))
   const segments = posix.dirname(normalized).split('/')
@@ -485,7 +489,8 @@ function isAbsolutePattern(pattern: string): boolean {
   return pattern.startsWith('/') || /^[A-Za-z]:\//.test(pattern)
 }
 
-/** 官方 VK: file glob 相对 .cursor/rules 所属 workspace，absolute glob 对绝对路径。 */
+/**Official VK: file glob is relative to the workspace to which .cursor/rules belongs, absolute glob is relative to the absolute path. */
+
 export function ruleMatchesReadPath(rule: ParsedCursorRule, readPath: string): boolean {
   const target = posix.normalize(normalizePath(readPath))
   const root = posix.normalize(ruleWorkspaceRoot(rule.fullPath))
@@ -501,7 +506,8 @@ export function ruleMatchesReadPath(rule: ParsedCursorRule, readPath: string): b
     : relative !== undefined && matchesGlob(relative, pattern))
 }
 
-/** 官方 XK: Skill globs 匹配当前文件；嵌套 workspace Skill 无 globs 时按目录提示。 */
+/**Official XK: Skill globs match the current file; when nested workspace skills have no globs, press directory prompts. */
+
 export function skillMatchesReadPath(
   skill: ParsedAgentSkill,
   readPath: string,
@@ -540,7 +546,8 @@ export function skillMatchesReadPath(
   })
 }
 
-/** ReadToolSuccess.related_cursor_rules 需要正式 CursorRule oneof init，而非 flattened JSON。 */
+/** ReadToolSuccess.related_cursor_rules requires formal CursorRule oneof init, not flattened JSON. */
+
 export function cursorRuleToProtoInit(rule: ParsedCursorRule): Record<string, unknown> {
   const typeValue: Record<string, unknown> | undefined = (() => {
     switch (rule.kind) {
@@ -574,7 +581,8 @@ export interface ReadContextState {
   cursorRules: ParsedCursorRule[]
   agentSkills: ParsedAgentSkill[]
   workspacePaths: string[]
-  /** Rule/Skill 文件已由模型直接读取或已作为关联上下文注入。 */
+  /** Rule/Skill file has been read directly by the model or has been injected as an associated context. */
+
   readPaths: Set<string>
 }
 

@@ -1,18 +1,28 @@
 /**
- * Canvas 存储 — Self-hosted Shared Canvas
+ * Canvas storage — Self-hosted Shared Canvas
+
  *
- * 接收 DashboardService.ShareCanvas 的 app_js + data_json，
- * 存储到 ~/.ccursor/canvases/{share_id}/，生成可直接 serve 的目录结构。
+ * Receive app_js + data_json of DashboardService.ShareCanvas,
+
+ * Store it in ~/.ccursor/canvases/{share_id}/ to generate a directory structure that can be served directly.
+
  *
- * 文件结构:
+ * File structure:
+
  *   ~/.ccursor/canvases/{share_id}/
- *     ├─ index.html      ← 壳页面 (加载 runtime + app.js)
- *     ├─ app.js           ← 编译后的 canvas React 应用
- *     ├─ data.json        ← canvas 状态数据
- *     ├─ runtime.js       ← canvas-runtime (从 cursor-agent-exec 复制)
- *     └─ meta.json        ← 元数据 (title, canvasKey, createdAt)
+ *     ├─ index.html ← shell page (load runtime + app.js)
+
+ *     ├─ app.js ← Compiled canvas React application
+
+ *     ├─ data.json ← canvas status data
+
+ *     ├─ runtime.js ← canvas-runtime (copied from cursor-agent-exec)
+
+ *     └─ meta.json ← metadata (title, canvasKey, createdAt)
+
  *
- * 使用: npx serve ~/.ccursor/canvases/{share_id}
+ * Use: npx serve ~/.ccursor/canvases/{share_id}
+
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -93,14 +103,20 @@ function buildIndexHtml(title: string): string {
 }
 
 /**
- * 导出单文件 HTML — gzip bundle base64 内嵌，浏览器端解压 + 内联执行。
+ * Export single file HTML - gzip bundle base64 inline, browser-side decompression + inline execution.
+
  *
- * 不使用 import() / blob URL（file:// 协议下受 CORS 限制）。
- * 改为：runtime 去 export → 挂 window.__canvasRuntime，
- *        userModule 去 export → 挂 window.__canvasApp，
- *        boot 脚本直接从 window 取引用执行 mountCanvas。
+ * Do not use import() / blob URL (subject to CORS under file:// protocol).
+
+ * Change to: runtime go to export → hang window.__canvasRuntime,
+
+ *        userModule goes to export → hang window.__canvasApp,
+
+ *        The boot script directly takes the reference from window and executes mountCanvas.
+
  *
- * 离线可用，file:// 直接打开即可。
+ * Available offline, just open file:// directly.
+
  */
 export function exportCanvasHtml(params: {
   title: string
@@ -149,7 +165,8 @@ function buildSingleFileHtml(title: string, bundleBase64: string, dataJson: stri
     var text = new TextDecoder().decode(await new Blob(chunks).arrayBuffer());
     var bundle = JSON.parse(text);
 
-    // runtime: 去掉 ESM export → 改为赋值到 window
+    // runtime: remove ESM export → assign value to window instead
+
     var rtCode = bundle.runtimeEsm.replace(
       /export\\{([^}]*)\\}/,
       "window.__canvasRT={mountCanvas:mountCanvas};"
@@ -158,7 +175,8 @@ function buildSingleFileHtml(title: string, bundleBase64: string, dataJson: stri
     rtEl.textContent = rtCode;
     document.head.appendChild(rtEl);
 
-    // userModule → data URI, 供 mountCanvas 的 import() 使用
+    // userModule → data URI, used by mountCanvas's import()
+
     var appDataUri = "data:text/javascript;charset=utf-8," + encodeURIComponent(bundle.userModule);
     await window.__canvasRT.mountCanvas(appDataUri);
   } catch(e) {
@@ -182,7 +200,8 @@ export function storeCanvas(params: {
   const dir = getCanvasDir(shareId)
   mkdirSync(dir, { recursive: true })
 
-  // appJs 原样存储 (gzip 压缩的 JSON bundle)，浏览器端解压
+  // appJs is stored as-is (gzip compressed JSON bundle) and decompressed on the browser side
+
   writeFileSync(join(dir, 'bundle.gz'), params.appJs)
   writeFileSync(join(dir, 'data.json'), params.dataJson)
   writeFileSync(join(dir, 'index.html'), buildIndexHtml(params.title))

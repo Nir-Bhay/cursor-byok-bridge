@@ -6,11 +6,15 @@ import { buildByokAvailableModels } from '../handlers/models/byokModelBuilder'
 import { handleGetDefaultModel } from '../services/core/AiService'
 
 /**
- * defaultOn 的判定口径 — AvailableModels 与 GetDefaultModel 必须一致。
+ * The judgment standard of defaultOn - AvailableModels and GetDefaultModel must be consistent.
+
  *
- * 回归点: GetDefaultModel 曾用 `defaultOn !== false` 挑候选,
- * 而 byokModelBuilder 下发 AvailableModel.defaultOn 用 `?? false`。
- * 于是没写 defaultOn 的模型在选择器里是关闭状态,却会被推成默认模型。
+ * Regression point: GetDefaultModel used `defaultOn !== false` to select candidates,
+
+ * And byokModelBuilder issues AvailableModel.defaultOn with `?? false`.
+
+ * Therefore, the model without defaultOn is closed in the selector, but will be pushed to the default model.
+
  */
 
 function model(id: string, extra: Partial<ProviderModel> = {}): ProviderModel {
@@ -50,7 +54,8 @@ it('treats a missing defaultOn as off', () => {
 it('does not push a default model when none is enabled', async () => {
   useProviders([model('no-flag'), model('explicitly-off', { defaultOn: false })])
 
-  // 没有任何启用模型 → 返回空,客户端保留上次选择
+  // There are no enabled models → Return empty, the client retains the last selection
+
   expect(await handleGetDefaultModel()).toEqual({})
 })
 

@@ -1,8 +1,11 @@
 /**
- * Composer 回退 system prompt
+ * Composer fallback system prompt
+
  *
- * 当 promptProfile.systemPromptStyle === 'composer-fallback' 时使用,
- * 多见于没有原生 thinking 能力的轻量模型。
+ * Used when promptProfile.systemPromptStyle === 'composer-fallback',
+
+ * More common in lightweight models without native thinking capabilities.
+
  */
 export function buildComposerFallbackSystemPrompt(): string {
   return `You are an AI coding assistant, powered by Composer. You operate in Cursor.

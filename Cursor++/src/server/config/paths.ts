@@ -1,7 +1,9 @@
 /**
- * ~/.ccursor 目录下各资源文件的绝对路径
+ * The absolute path of each resource file in the ~/.ccursor directory
+
  *
- * 单一来源：所有 store / db / installer 都从这里取路径,避免散落硬编码。
+ * Single source: All store / db / installer take paths from here to avoid scattered hardcoding.
+
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -24,17 +26,22 @@ export function getDatabaseFilePath(): string {
 }
 
 /**
- * KnowledgeBase items 持久化路径.
- * 对应 Cursor 设置页里的 "User Rules"(客户端 knowledgeBaseService.items)。
- * BYOK server 充当官方服务端的位置,需要自己存 items 并在 Agent 请求时合入 rules。
+ * KnowledgeBase items persistence path.
+
+ * Corresponds to "User Rules" (client knowledgeBaseService.items) in the Cursor settings page.
+
+ * The BYOK server acts as the official server. It needs to store items by itself and merge them into rules when requested by the Agent.
+
  */
 export function getKnowledgeBaseFilePath(): string {
   return join(getCcursorDir(), KNOWLEDGE_BASE_FILE_NAME)
 }
 
 /**
- * models.dev 快照路径 (installer 释放).
- * UI 端加载这个文件给"添加模型"面板做自动补全 + 默认值填充。
+ * models.dev snapshot path (released by installer).
+
+ * The UI side loads this file to do auto-completion + default value filling in the "Add Model" panel.
+
  */
 export function getModelsCatalogFilePath(): string {
   return join(getCcursorDir(), MODELS_CATALOG_FILE_NAME)
@@ -48,17 +55,22 @@ export function getManagedSkillsFilePath(): string {
   return join(getCcursorDir(), MANAGED_SKILLS_FILE_NAME)
 }
 
-/** 日志目录 ~/.ccursor/logs */
+/** Log directory ~/.ccursor/logs */
+
 export function getLogsDir(): string {
   return join(getCcursorDir(), 'logs')
 }
 
 /**
- * 每窗口一个独立日志文件, 避免多实例并发写冲突。
- *   windowId 来自 VSCODE_PROCESS_TITLE 中的 [N-M],
- *   workspace 来自 vscode.workspace.name (无 workspace 时用 'no-workspace').
+ * Each window has an independent log file to avoid concurrent writing conflicts among multiple instances.
+
+ *   windowId comes from [N-M] in VSCODE_PROCESS_TITLE,
+
+ *   workspace comes from vscode.workspace.name (use 'no-workspace' when there is no workspace).
+
  *
- * 文件名例: "4-CometixCode.log" / "1-no-workspace.log"
+ * Example file names: "4-CometixCode.log" / "1-no-workspace.log"
+
  */
 export function getSessionLogFilePath(windowId: number, workspaceName: string): string {
   const safeName = (workspaceName || 'no-workspace').replace(/[^\w.-]+/g, '_')

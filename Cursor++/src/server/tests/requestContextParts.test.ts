@@ -20,26 +20,37 @@ import {
 import { createEphemeralSession, pushSessionMessage } from '../handlers/agent/session'
 
 /**
- * Cursor 3.13+ requestContextParts 分片投递 (ref_only 模式) 兼容。
+ * Cursor 3.13+ requestContextParts shard delivery (ref_only mode) compatible.
+
  *
- * 实测 (2-Cometixy.log, 2026-08-07): ref_only 下 requestContext 与顶层
- * mcp_tools 同时缺席, MCP 工具表只存在于 mcps blob 中。
+ * Actual measurement (2-Cometixy.log, 2026-08-07): requestContext and top level under ref_only
+
+ * mcp_tools is also absent, and the MCP tools table only exists in the mcps blob.
+
  *
- * **层级要点** —— 两者不在同一层,proto (agent.v1) 明确:
+ * **Level Points** - The two are not on the same level, proto (agent.v1) makes it clear:
+
  *
  *   message ConversationAction {
  *     oneof action { user_message_action = 1; resume_action = 2; ... }
- *     optional RequestContextPartReferences request_context_parts = 17;  // action 层
+ *     optional RequestContextPartReferences request_context_parts = 17; // action layer
+
  *   }
  *   message UserMessageAction {
- *     RequestContext request_context = 2;                                // userAction 内层
+ *     RequestContext request_context = 2; // userAction inner layer
+
  *   }
  *
- * 本文件早期把 parts 构造在 userMessageAction 内部,与当时同样取错层级的
- * 实现刚好自洽,于是测试全绿而线上 ref_only 补偿从未生效
- * (1-ClaudeCodeRev.log 2026-08-24: actionKeys 为
- *  ["userMessageAction","requestContextParts"] 两者并列,同轮
- *  mcpMode 退化 legacy_flat、routingTableSize=0)。故此处按 proto 真实层级构造。
+ * In the early days of this document, parts was constructed inside userMessageAction, which was the same as the wrong level at that time.
+
+ * The implementation is just self-consistent, so the test is all green and the online ref_only compensation never takes effect.
+
+ * (1-ClaudeCodeRev.log 2026-08-24: actionKeys is
+
+ *  ["userMessageAction","requestContextParts"] The two are parallel and in the same round
+
+ *  mcpMode degenerates legacy_flat, routingTableSize=0). Therefore, it is constructed according to the proto real level here.
+
  */
 
 function baseRunRequest(action: Record<string, unknown>) {
@@ -61,7 +72,8 @@ async function consumePart<T>(generator: AsyncGenerator<AgentServerMessage, T, v
 
 it('falls back to requestContextParts.dynamicContext when inline requestContext is absent (ref_only)', () => {
   const parsed = parseRunRequest(baseRunRequest({
-    // ref_only: userMessageAction 内无 requestContext,parts 挂在 action 层
+    // ref_only: There is no requestContext in userMessageAction, parts are hung in the action layer
+
     userMessageAction: { userMessage: { text: 'q' } },
     requestContextParts: {
       rulesBlobId: new Uint8Array([1]),
@@ -77,16 +89,19 @@ it('falls back to requestContextParts.dynamicContext when inline requestContext 
     },
   }))
 
-  // dynamic_context 里的开关应当被救回
+  // Switches in dynamic_context should be rescued
+
   expect(parsed.webSearchEnabled).toBe(true)
   expect(parsed.readLintsEnabled).toBe(true)
   expect(parsed.requestContextTransport).toBe('ref_only')
-  // 四类 blobId 都透出供运行时依序取回
+  // The four types of blobId are exposed for sequential retrieval at runtime.
+
   expect(parsed.rulesBlobId).toEqual(new Uint8Array([1]))
   expect(parsed.skillsBlobId).toEqual(new Uint8Array([2]))
   expect(parsed.subagentsBlobId).toEqual(new Uint8Array([3]))
   expect(parsed.mcpsBlobId).toEqual(new Uint8Array([4]))
-  // 工具表此刻仍为空 —— 需靠 blob 取回补齐
+  // The tool table is still empty at this point - needs to be filled in by blob retrieval
+
   expect(parsed.mcpTools).toEqual([])
 })
 
@@ -287,7 +302,8 @@ it('restores MCP tools from a decoded mcps part, reusing parse normalization', (
 
   applyMcpsPart(parsed, {
     tools: [
-      // name = `${serverIdentifier}-${toolName}` — 前缀剥离得到 identifier
+      // name = `${serverIdentifier}-${toolName}` — Strip the prefix to get identifier
+
       { name: 'user-ida-pro-mcp-decompile', providerIdentifier: 'ida-pro-mcp', toolName: 'decompile', description: 'd' },
       { name: 'user-ida-pro-mcp-list_funcs', providerIdentifier: 'ida-pro-mcp', toolName: 'list_funcs', description: 'l' },
     ],
@@ -306,7 +322,8 @@ it('restores MCP tools from a decoded mcps part, reusing parse normalization', (
     'user-ida-pro-mcp-decompile',
     'user-ida-pro-mcp-list_funcs',
   ])
-  // serverIdentifier 必须回填 —— 客户端 callTool 用它限定 server 范围
+  // serverIdentifier must be backfilled - used by the client callTool to scope the server
+
   expect(parsed.mcpTools.every(t => t.serverIdentifier === 'user-ida-pro-mcp')).toBe(true)
   expect(parsed.mcpTools[0].toolName).toBe('decompile')
   expect(parsed.mcpServers[0].serverIdentifier).toBe('user-ida-pro-mcp')
@@ -315,10 +332,14 @@ it('restores MCP tools from a decoded mcps part, reusing parse normalization', (
 })
 
 it('reads requestContextParts from the ConversationAction level, not from userMessageAction', () => {
-  // 回归锁: proto 里 request_context_parts 是 ConversationAction 的 field 17,
-  // 与 user_message_action 平级。若实现退回从 userAction 内部取,
-  // 这里的 mcpsBlobId 会是 undefined —— 线上表现为 ref_only 第二轮起
-  // MCP 工具表整体清零 (mcpMode 退化 legacy_flat)。
+  // Regression lock: request_context_parts in proto is field 17 of ConversationAction,
+
+  // Equal to user_message_action. If the return is implemented, it is taken from inside userAction,
+
+  // The mcpsBlobId here will be undefined - it will appear online as ref_only starting from the second round
+
+  // The entire MCP tool table is cleared (mcpMode degradation legacy_flat).
+
   const parsed = parseRunRequest({
     runRequest: {
       conversationId: 'c-level',

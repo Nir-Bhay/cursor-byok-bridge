@@ -1,20 +1,33 @@
 /**
- * Install 时释放默认资源到 ~/.ccursor/
+ * Release default resources to ~/.ccursor/ during Install
+
  *
- * 释放内容:
- *   - routes.json         ← DEFAULT_ROUTES (强制覆盖:白名单由开发者编排,非用户数据)
- *   - providers.json      ← DEFAULT_PROVIDERS (keep-if-exists:用户 API Key 不能丢)
- *   - models-catalog.json ← 从 installer 自带的 assets 复制 (models.dev 快照,强制覆盖)
+ * Release content:
+
+ *   - routes.json ← DEFAULT_ROUTES (mandatory override: whitelist compiled by developers, non-user data)
+
+ *   - providers.json ← DEFAULT_PROVIDERS (keep-if-exists: User API Key cannot be lost)
+
+ *   - models-catalog.json ← Copy from the assets that come with the installer (models.dev snapshot, forced overwriting)
+
  *
- * routes.json 强制覆盖的理由:
- *   redirect 数组由我们主动编排,用户不应手改;每次 install 都会拿到最新白名单,
- *   保证新版扩展增删的方法/REST 路径能立即生效。用户的 byokMode / host / port 偏好
- *   由运行时切换 (toggleByokMode / 设置面板) 维护,install 是显式动作,重置回默认可接受。
+ * Reasons for forced coverage of routes.json:
+
+ *   The redirect array is actively organized by us and users should not change it manually; each time you install, you will get the latest whitelist.
+
+ *   Ensure that the methods/REST paths added and deleted in the new version can take effect immediately. User's byokMode / host / port preference
+
+ *   Maintained by runtime toggle (toggleByokMode / settings panel), install is an explicit action, reset back to default is acceptable.
+
  *
- * byokMode 自动检测:
- *   读取 Cursor 的 state.vscdb, 如果 cursorAuth/accessToken 不存在或 onboarding
- *   未完成 → byokMode: 0 (OFF), 允许用户先完成登录/引导再手动开启 BYOK。
- *   已登录且引导完成 → byokMode: 1 (ON), 直接进入 BYOK 模式。
+ * byokMode automatically detects:
+
+ *   Read Cursor's state.vscdb, if cursorAuth/accessToken does not exist or is onboarding
+
+ *   Unfinished → byokMode: 0 (OFF), allows users to complete login/boot first and then manually enable BYOK.
+
+ *   Logged in and booting completed → byokMode: 1 (ON), enter BYOK mode directly.
+
  */
 import { existsSync, mkdirSync, writeFileSync, copyFileSync, readFileSync } from 'fs';
 import { execFileSync } from 'child_process';
@@ -86,9 +99,12 @@ function release(filename, content, log, { force = false } = {}) {
   return true;
 }
 
-// 打包后 __dirname 指向 cli.cjs 所在目录 (installer/dist/),
-// 与之同级存放 models-catalog.json (esbuild.js 构建时复制)。
-// 开发模式从 src/ 直接跑时 fallback 到 src/../assets/
+// After packaging, __dirname points to the directory where cli.cjs is located (installer/dist/),
+
+// Store models-catalog.json at the same level (copied when esbuild.js is built).
+
+// When running directly from src/ in development mode, fallback to src/../assets/
+
 function resolveAssetPath(filename) {
   const candidates = [
     join(__dirname, filename),                  // bundled: dist/<file>

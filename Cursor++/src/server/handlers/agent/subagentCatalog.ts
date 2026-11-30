@@ -20,9 +20,12 @@ function appendEnumValue(schema: Record<string, unknown>, propertyName: string, 
 }
 
 /**
- * Task/Subagent 的 schema 是 provider-specific 静态定义；客户端自定义 Subagent
- * 来自 RequestContext blob。这里按轮生成副本，把名称加入 enum/description，既不
- * 污染全局 registry，也让 cursor namespace discovery 返回完整的当前轮 schema。
+ * The schema of Task/Subagent is provider-specific static definition; the client customizes Subagent
+
+ * From RequestContext blob. Here, a copy is generated in rounds, and the name is added to enum/description, neither
+
+ * Pollutes the global registry and also causes cursor namespace discovery to return the complete current round schema.
+
  */
 export function contextualizeSubagentTools(
   tools: LLMTool[],

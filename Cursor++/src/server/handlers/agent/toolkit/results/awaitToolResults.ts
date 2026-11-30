@@ -1,8 +1,11 @@
 /**
- * AwaitShell (awaitToolCall) 结果构造
+ * AwaitShell (awaitToolCall) result construction
+
  *
- * AwaitShell 按后台 job 类型走两个 exec 通道,回传两种结果:
- *   - shell job  : readArgs → readResult (读取 {terminalsFolder}/{shellId}.txt 终端文件)
+ * AwaitShell uses two exec channels according to the background job type and returns two results:
+
+ *   - shell job: readArgs → readResult (read {terminalsFolder}/{shellId}.txt terminal file)
+
  *   - subagent job: subagentAwaitArgs → subagentAwaitResult
  *       oneof: complete{agentId, transcriptPath, toolCallCount, finalMessage}
  *            / still_running{agentId, transcriptPath}
@@ -10,8 +13,10 @@
  *            / error{agentId, error}
  *   (gen: agent.v1.SubagentAwaitResult, main.unminify.js:30043)
  *
- * 终端文件读取的结果与 readToolCall 一致 (readResult),
- * 因此 shell 分支复用 file 结果链路;本模块仅新增 subagentAwaitResult 处理。
+ * The result of terminal file reading is consistent with readToolCall (readResult),
+
+ * Therefore, the shell branch reuses the file result link; this module only adds subagentAwaitResult processing.
+
  */
 import {
     bool,
@@ -24,9 +29,11 @@ import {
 } from './shared';
 
 /**
- * 把 awaitToolCall 的 exec 结果转成 ToolResultEnvelope。
+ * Convert the exec result of awaitToolCall into ToolResultEnvelope.
+
  *
- * 返回 null 表示这不是一个 await 能处理的结果 (交给调用链下游)。
+ * Returning null indicates that this is not a result that await can handle (passed to the lower part of the call chain).
+
  */
 export function buildAwaitExecToolResult(
     cursorToolType: string,
@@ -35,7 +42,8 @@ export function buildAwaitExecToolResult(
 ): ToolResultEnvelope | null {
     if (cursorToolType !== 'awaitToolCall') return null;
 
-    // subagent await 通道
+    // subagent await channel
+
     if (execClientMsg.subagentAwaitResult !== undefined) {
         const sar = obj(execClientMsg.subagentAwaitResult);
         const rc = resultCase(sar); // { case: 'complete'|'stillRunning'|'notFound'|'error', value }
@@ -45,7 +53,8 @@ export function buildAwaitExecToolResult(
         return { result: { case: 'error', value: { error: 'empty subagent await result' } } };
     }
 
-    // shell await 通道: 终端文件读取 (readResult)
+    // shell await channel: terminal file reading (readResult)
+
     if (execClientMsg.readResult !== undefined) {
         const rr = obj(execClientMsg.readResult);
         if (rr.success) {
@@ -82,7 +91,8 @@ export function normalizeAwaitToolResult(
     value: Record<string, unknown>,
 ): ToolResultEnvelope | null {
     if (cursorToolType !== 'awaitToolCall') return null;
-    // await 结果原样保留 (case 形态已规整)。
+    // The await result is retained as is (the case shape has been regularized).
+
     return { result: { case: resultCaseName || 'error', value } };
 }
 
@@ -114,7 +124,8 @@ export function buildAwaitToolResultText(
             return `No background job found for id ${str(value.agentId)}.`;
         case 'error':
             return `Await error${str(value.agentId) ? ` for ${str(value.agentId)}` : ''}: ${str(value.error, 'unknown error')}`;
-        // ── shell await: 终端文件内容 (success = readResult) ──
+        // ── shell await: terminal file content (success = readResult) ──
+
         case 'success': {
             const output = obj(value.output);
             if (output.case === 'content' && typeof output.value === 'string') return truncate(output.value, 12000);

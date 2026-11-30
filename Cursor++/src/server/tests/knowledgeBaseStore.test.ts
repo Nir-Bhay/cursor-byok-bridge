@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock paths.ts 让 store 指向临时目录,避免污染 ~/.ccursor/knowledge-base.json
+// Mock paths.ts lets the store point to the temporary directory to avoid contaminating ~/.ccursor/knowledge-base.json
+
 let tmpDir: string
 vi.mock('../config/paths', async () => {
   return {
@@ -11,7 +12,8 @@ vi.mock('../config/paths', async () => {
   }
 })
 
-// 动态 import 以保证 mock 已就位
+// Dynamic import to ensure the mock is in place
+
 async function loadStore() {
   return await import('../config/knowledgeBaseStore')
 }

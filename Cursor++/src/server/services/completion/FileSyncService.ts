@@ -1,16 +1,25 @@
 /**
- * aiserver.v1.FileSyncService — 文件同步服务 (Tab 补全上下文)
+ * aiserver.v1.FileSyncService — File synchronization service (tab completion context)
+
  *
- * 9 方法:
- *   - FSIsEnabledForUser (unary) — 检查用户是否启用文件同步
- *   - FSConfig (unary) — 获取文件同步配置
- *   - FSSyncFile / FSUploadFile (unary) — 同步/上传文件内容到服务端
- *   - FSGetFileContents / FSGetMultiFileContents (unary) — 获取已同步文件
- *   - FSInternal* — 内部同步/上传/健康检查
+ * 9 methods:
+
+ *   - FSIsEnabledForUser (unary) — Checks whether the user has file sync enabled
+
+ *   - FSConfig (unary) — Get file synchronization configuration
+
+ *   - FSSyncFile / FSUploadFile (unary) — synchronize/upload file content to the server
+
+ *   - FSGetFileContents / FSGetMultiFileContents (unary) — Get synchronized files
+
+ *   - FSInternal* — Internal sync/upload/health check
+
  *
  * Transport: geoCppTransport (geoCppBackendUrl, gcpp.cursor.sh)
- *   不经过 api2，但部分配置下可能回落到 api2。
- *   FSIsEnabledForUser 返回 enabled=true 以保持 Tab 补全文件上下文正常。
+ *   It does not go through api2, but may fall back to api2 under some configurations.
+
+ *   FSIsEnabledForUser returns enabled=true to keep tab completion file context intact.
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { FileSyncService } from '../../gen/aiserver_v1_pb';

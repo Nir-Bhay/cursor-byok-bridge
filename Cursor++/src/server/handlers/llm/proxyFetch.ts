@@ -1,11 +1,16 @@
 /**
- * LLM SDK 的 HTTP 代理支持
+ * HTTP proxy support for LLM SDK
+
  *
- * 用 undici 包自己的 fetch + ProxyAgent 配对, 返回自定义 fetch 函数,
- * 传给 Anthropic / OpenAI SDK 的 opts.fetch 参数。
+ * Use undici to package your own fetch + ProxyAgent pairing and return the custom fetch function,
+
+ * Opts.fetch parameter passed to Anthropic / OpenAI SDK.
+
  *
- * TLS: 加载 Node.js 内置根证书 + 系统证书 (macOS 钥匙串 / Windows Crypt32 / Linux CA bundle),
- * 确保抓包软件 (Charles/mitmproxy) 的自签名 CA 被信任。
+ * TLS: Load Node.js built-in root certificate + system certificate (macOS keychain / Windows Crypt32 / Linux CA bundle),
+
+ * Make sure the self-signed CA of the packet capture software (Charles/mitmproxy) is trusted.
+
  */
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -13,7 +18,8 @@ import tls from 'node:tls'
 import { ProxyAgent, fetch as undiciFetch } from 'undici'
 import { logger } from '../../logger'
 
-// ── 系统证书读取 (内联自 @vscode/proxy-agent) ──
+// ── System certificate reading (inline from @vscode/proxy-agent) ──
+
 
 const LINUX_CA_PATHS = [
   '/etc/ssl/certs/ca-certificates.crt',
@@ -40,7 +46,8 @@ function readSystemCerts(): string[] {
         catch {}
       }
     }
-    // Windows: tls.rootCertificates 在 Node 20+ 已包含系统证书
+    // Windows: tls.rootCertificates on Node 20+ already contains system certificates
+
   }
   catch (e) {
     logger.debug({ error: (e as Error).message }, '[PROXY] failed to read system certificates')
@@ -64,14 +71,20 @@ function getCaCerts(): string[] {
 // ── Proxy Fetch ──
 
 /**
- * 返回独立于 VS Code proxy 设置的 fetch 函数供 LLM SDK 使用。
+ * Returns a fetch function independent of VS Code proxy settings for use by the LLM SDK.
+
  *
- * 始终使用 undici 自己的 fetch + Agent/ProxyAgent，绕过 VS Code 的
- * @vscode/proxy-agent monkey-patch (劫持 http.request)。
- * BYOK LLM 请求仅遵循 Provider 自己的 proxyUrl 配置。
+ * Always use undici's own fetch + Agent/ProxyAgent, bypassing VS Code's
+
+ * @vscode/proxy-agent monkey-patch (hijack http.request).
+
+ * BYOK LLM requests only follow the Provider's own proxyUrl configuration.
+
  *
- * - proxyUrl 非空: undici fetch + ProxyAgent (走指定代理)
- * - proxyUrl 为空: undici fetch + Agent (直连, 不走任何代理)
+ * - proxyUrl is not empty: undici fetch + ProxyAgent (go to the designated proxy)
+
+ * - proxyUrl is empty: undici fetch + Agent (direct connection, no proxy)
+
  */
 export function createProxiedFetch(proxyUrl: string | undefined): typeof globalThis.fetch {
   if (proxyUrl) {

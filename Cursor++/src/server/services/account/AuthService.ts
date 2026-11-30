@@ -1,15 +1,25 @@
 /**
- * aiserver.v1.AuthService — 认证服务
+ * aiserver.v1.AuthService — Authentication service
+
  *
- * 13 方法:
- *   - GetEmail, GetUserMeta, EmailValid — 用户信息
- *   - MarkPrivacy, SetPrivacyMode — 隐私设置
- *   - GetSessionToken, CheckSessionToken — Session 管理
- *   - ListActiveSessions, RevokeSession — 多设备管理
- *   - GetCustomerId — Stripe 客户 ID
- *   - SwitchCmdKFraction — CmdK A/B 测试
- *   - DownloadUpdate — 更新下载
- *   - ListJwtPublicKeys — JWT 公钥
+ * 13 methods:
+
+ *   - GetEmail, GetUserMeta, EmailValid — user information
+
+ *   - MarkPrivacy, SetPrivacyMode — privacy settings
+
+ *   - GetSessionToken, CheckSessionToken — Session management
+
+ *   - ListActiveSessions, RevokeSession — Multi-device management
+
+ *   - GetCustomerId — Stripe customer ID
+
+ *   - SwitchCmdKFraction — CmdK A/B test
+
+ *   - DownloadUpdate — update download
+
+ *   - ListJwtPublicKeys — JWT public keys
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

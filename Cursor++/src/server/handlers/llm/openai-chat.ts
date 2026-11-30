@@ -1,8 +1,10 @@
 /**
  * OpenAI GPT Provider
  *
- * 实现 LLMProvider 接口，封装 openai SDK。
- * 支持 tool_calls, streaming, 以及 OpenAI 兼容端点。
+ * Implement the LLMProvider interface and encapsulate the openai SDK.
+
+ * Supports tool_calls, streaming, and OpenAI compatible endpoints.
+
  */
 import OpenAI from 'openai';
 import type { ChatCompletionCreateParamsStreaming } from 'openai/resources/chat/completions';

@@ -1,4 +1,5 @@
-/** Server 状态行 */
+/** Server status line */
+
 export function Server() {
   return (
     <div x-show="$store.app.state" class="server-row">

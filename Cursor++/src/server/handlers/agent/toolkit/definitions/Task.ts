@@ -390,19 +390,25 @@ export const TaskTool: ToolRegistryEntry = {
                 ? input.subagentType
                 : 'explore';
         const modelId = options.currentModelId || '';
-        // resume="self" 是官方 Task schema 的 self-fork 语义(见 resume 参数描述):
-        // 把当前父对话 fork 成新子 agent。客户端 createOrResumeSubagent 收到 forkAgentId 后
-        // deepCloneComposer 复制当前对话历史 —— 而非 resume 一个名为 "self" 的 agent
-        // (若误当 resumeAgentId="self",客户端 getComposerHandleById("self") 找不到会报错)。
+        // resume="self" is the self-fork semantics of the official Task schema (see resume parameter description):
+
+        // Fork the current parent conversation into a new child agent. After the client createOrResumeSubagent receives forkAgentId
+
+        // deepCloneComposer copies the current conversation history - instead of resuming an agent named "self"
+
+        // (If resumeAgentId="self" is mistakenly used, the client will report an error if getComposerHandleById("self") cannot be found).
+
         const isSelfFork = typeof input.resume === 'string' && input.resume.trim().toLowerCase() === 'self'
         return {
             toolCallId: callId,
             subagentType,
             modelId,
             prompt: input.prompt || input.description || '',
-            // proto3 bool 默认 false — LLM 不传 readonly 时 subagent 可读写(Agent 模式)
+            // proto3 bool defaults to false — when LLM does not pass readonly, subagent can read and write (Agent mode)
+
             readonly: input.readonly ?? false,
-            // self-fork → forkAgentId=当前 conversationId;普通 resume → resumeAgentId
+            // self-fork → forkAgentId=current conversationId; normal resume → resumeAgentId
+
             ...(isSelfFork
                 ? (options.conversationId ? { forkAgentId: options.conversationId } : {})
                 : typeof input.resume === 'string' ? { resumeAgentId: input.resume } : {}),

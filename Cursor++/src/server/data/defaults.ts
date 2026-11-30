@@ -1,8 +1,11 @@
 /**
- * Cursor++ 共享默认值 (TS 版)
+ * Cursor++ shared defaults (TS version)
+
  *
- * 必须与 installer/src/defaults.js 保持一致。
- * 用途参见 installer/src/defaults.js 文件头注释。
+ * Must be consistent with installer/src/defaults.js.
+
+ * For usage, see the header comment of the installer/src/defaults.js file.
+
  */
 
 export const CCURSOR_DIR_NAME = '.ccursor'
@@ -16,11 +19,15 @@ export const DEFAULT_PORT = 39831
 export const DEFAULT_COLLECTOR_PORT = 14800
 
 /**
- * BASE_REDIRECT —— 不论 BYOK 开关如何,**永远**生效的劫持白名单。
+ * BASE_REDIRECT - A hijacking whitelist that is **always** effective regardless of the BYOK switch.
+
  *
- * 当前只包含"假装订阅"的 2 个 Stripe profile stub。
- * 这些是无 Cursor 付费账号的用户切到 OFF 模式后,仍然需要 stub 的最小集
- * (让 Cursor 渲染器认为账户是 ultra,不进入付费引导)。
+ * Currently only 2 Stripe profile stubs are included that "pretend to be subscribed".
+
+ * These are the minimum set of stubs that users without Cursor paid accounts still need after switching to OFF mode.
+
+ * (Let the Cursor renderer think the account is ultra and not enter the paid boot).
+
  */
 export const BASE_REDIRECT: readonly string[] = [
   'REST:/auth/full_stripe_profile',
@@ -28,42 +35,56 @@ export const BASE_REDIRECT: readonly string[] = [
 ]
 
 /**
- * BYOK_REDIRECT —— 仅在 byokMode === 'on' 时追加进生效白名单。
+ * BYOK_REDIRECT - only added to the effective whitelist when byokMode === 'on'.
+
  *
- * 关闭 BYOK 时这些项**必须**移除,让对应请求直通官方:
- *   - 模型列表 / Agent 流 / Bidi 队列: 关 BYOK 后客户端走真 Cursor
- *   - ChatService 摘要: BYOK Agent 流的本地 sqlite 持久化
- *   - 一组整服务 stub: 支撑 BYOK 流程下的账号 / dashboard / serverConfig 假数据
- *     (整服务挂入是为了后续逐方法实装,当前未实装的方法返回 unimplemented)
+ * These items **must** be removed when BYOK is turned off, allowing corresponding requests to go directly to the official:
+
+ *   - Model list/Agent flow/Bidi queue: After BYOK is turned off, the client becomes a real Cursor
+
+ *   - ChatService Summary: Local sqlite persistence for BYOK Agent streams
+
+ *   - A set of complete service stub: supports account/dashboard/serverConfig fake data under BYOK process
+
+ *     (The whole service is hooked up for subsequent method-by-method installation, and methods that are not currently installed return unimplemented)
+
  *
- * 注意 BidiAppend 位于 aiserver.v1 包下, 不是 agent.v1 —— 切记别又写错。
+ * Note that BidiAppend is located under the aiserver.v1 package, not agent.v1 - remember not to write it wrong again.
+
  */
 export const BYOK_REDIRECT: readonly string[] = [
-  // ── BYOK 核心 ──
+  // ── BYOK Core ──
+
   'aiserver.v1.AiService/AvailableModels',
   'agent.v1.AgentService/RunSSE',
   'agent.v1.AgentService/UploadConversationBlobs',
   'aiserver.v1.BidiService/BidiAppend',
 
-  // ── 本地摘要持久化(BYOK Agent 配套) ──
+  // ── Local digest persistence (BYOK Agent package) ──
+
   'aiserver.v1.ChatService/GetConversationSummary',
   'aiserver.v1.ChatService/StreamSpeculativeSummaries',
 
-  // ── Rules / Knowledge Base (本地持久化) ──
+  // ── Rules / Knowledge Base (local persistence) ──
+
   'aiserver.v1.AiService/KnowledgeBaseList',
   'aiserver.v1.AiService/KnowledgeBaseAdd',
   'aiserver.v1.AiService/KnowledgeBaseUpdate',
   'aiserver.v1.AiService/KnowledgeBaseRemove',
-  // AiService: 模型/配置端点 — BYOK 拦截返回本地配置,不打官方
+  // AiService: model/configuration endpoint - BYOK interception returns local configuration, no official version
+
   'aiserver.v1.AiService/ServerTime',
   'aiserver.v1.AiService/GetDefaultModel',
   'aiserver.v1.AiService/GetDefaultModelNudgeData',
 
-  // ── BYOK 流程下需要 stub 的服务 ──
+  // ── stub services required under BYOK process ──
+
   'aiserver.v1.AuthService',
-  // AnalyticsService: 遥测上报返空; BootstrapStatsig 不拦截(直通官方拿真实 feature gate 配置)
+  // AnalyticsService: Telemetry report returns empty; BootstrapStatsig does not intercept (directly to the official to get the real feature gate configuration)
+
   'aiserver.v1.AnalyticsService/Batch',
-  // DashboardService: 逐方法挂入 — 未列出的方法 (如 ListMarketplacePlugins) 直接透传官方 API
+  // DashboardService: Hook in method by method - unlisted methods (such as ListMarketplacePlugins) directly pass through the official API
+
   'aiserver.v1.DashboardService/GetPlanInfo',
   'aiserver.v1.DashboardService/GetCurrentPeriodUsage',
   'aiserver.v1.DashboardService/GetTeams',
@@ -74,7 +95,8 @@ export const BYOK_REDIRECT: readonly string[] = [
   'aiserver.v1.DashboardService/GetManagedSkills',
   'aiserver.v1.DashboardService/GetTeamAdminSettingsOrEmptyIfNotInTeam',
   'aiserver.v1.DashboardService/GetTeamReposOrEmptyIfNotInTeam',
-  // 3.6 新增: 不带 OrEmpty 后缀的 Team 端点 (非 team 用户打官方返回 unauthenticated 重试风暴)
+  // 3.6 New: Team endpoint without OrEmpty suffix (non-team users return unauthenticated retry storm when calling the official website)
+
   'aiserver.v1.DashboardService/GetTeamAdminSettings',
   'aiserver.v1.DashboardService/GetTeamBackgroundAgentSettings',
   'aiserver.v1.DashboardService/GetTeamRepos',
@@ -89,22 +111,26 @@ export const BYOK_REDIRECT: readonly string[] = [
   'aiserver.v1.HealthService',
   'aiserver.v1.InAppAdService',
 
-  // ── BackgroundComposerService (逐方法 stub — 启动轮询 + UI 初始化) ──
+  // ── BackgroundComposerService (method-by-method stub — start polling + UI initialization) ──
+
   'aiserver.v1.BackgroundComposerService/ListBackgroundComposers',
   'aiserver.v1.BackgroundComposerService/GetBackgroundComposerUserSettings',
   'aiserver.v1.BackgroundComposerService/ListTeamEnvironments',
   'aiserver.v1.BackgroundComposerService/ListPersonalEnvironments',
 
-  // ── REST endpoints (BYOK 流程下需要的假账号 stub) ──
+  // ── REST endpoints (fake account stub required under BYOK process) ──
+
   'REST:/auth/has_valid_payment_method',
   'REST:/auth/poll',
   'REST:/auth/logout',
 ]
 
-/** 兼容旧调用: 完整白名单 = BASE + BYOK */
+/** Compatible with old calls: full whitelist = BASE + BYOK */
+
 export const DEFAULT_REDIRECT: readonly string[] = [...BASE_REDIRECT, ...BYOK_REDIRECT]
 
-/** BYOK 开关: 1 = on (BYOK 启用), 0 = off (走官方) */
+/** BYOK switch: 1 = on (BYOK enabled), 0 = off (official) */
+
 export type ByokMode = 0 | 1
 
 export interface RoutesConfig {
@@ -123,7 +149,8 @@ export const DEFAULT_ROUTES: RoutesConfig = {
   redirect: [...BASE_REDIRECT, ...BYOK_REDIRECT],
 }
 
-/** 根据 byokMode 计算最终 redirect 数组 */
+/** Calculate the final redirect array based on byokMode */
+
 export function buildRedirectForMode(mode: ByokMode): string[] {
   return mode
     ? [...BASE_REDIRECT, ...BYOK_REDIRECT]
@@ -140,11 +167,16 @@ export interface ProviderAuth {
 }
 
 /**
- * 思考档位。三家 SDK 的映射:
- *   - OpenAI reasoning_effort: 原样枚举透传 (完全对齐)
- *   - Anthropic output_config.effort: minimal→low, xhigh→max (4.5-opus / 4.6 + 专用)
- *   - Gemini thinkingConfig.thinkingLevel: xhigh→HIGH (饱和)
- * 用户应按 model 是否支持选填;不填则 handler 回退默认行为。
+ * Think gears. Mapping of three SDKs:
+
+ *   - OpenAI reasoning_effort: Transparent enumeration as is (completely aligned)
+
+ *   - Anthropic output_config.effort: minimal→low, xhigh→max (4.5-opus / 4.6 + dedicated)
+
+ *   - Gemini thinkingConfig.thinkingLevel: xhigh→HIGH (saturated)
+
+ * Users should check whether the model supports optional fields; if not filled in, the handler will fall back to the default behavior.
+
  */
 export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
@@ -153,60 +185,82 @@ export interface ProviderModel {
   apiModel: string
   displayName: string
   thinking: boolean
-  /** 统一思考档位 — 优先用于 OpenAI/Gemini/Anthropic 4.5-opus+/4.6+ */
+  /** Unified thinking gear - priority for OpenAI/Gemini/Anthropic 4.5-opus+/4.6+ */
+
   thinkingLevel?: ThinkingLevel
-  /** 精确思考预算 (token 数) — 适用于老 Claude 4.x (legacy thinking.enabled) 和 Gemini 精确覆盖 */
+  /** Accurate thinking budget (number of tokens) - applies to legacy Claude 4.x (legacy thinking.enabled) and Gemini accurate coverage */
+
   thinkingBudgetTokens?: number
   supportsAgent?: boolean
-  /** 控制图片上传按钮显隐 — 客户端粘贴不受限，但上传按钮会隐藏 */
+  /** Control the visibility of the image upload button - client-side paste is not restricted, but the upload button will be hidden */
+
   supportsImages?: boolean
   supportsCmdK?: boolean
   supportsMaxMode?: boolean
   supportsNonMaxMode?: boolean
   contextTokenLimit?: number
-  /** 单次输出最大 token 数 — 不填默认 8192 */
+  /** Maximum number of tokens output at a time — default 8192 if left blank */
+
   maxOutputTokens?: number
   /**
-   * 不向 LLM 发送 max_output_tokens 参数 (仅 openai-responses) —
-   * 某些自建网关/代理不接受此参数,开启后由模型自行决定输出长度
+   * Do not send max_output_tokens parameter to LLM (openai-responses only) —
+
+   * Some self-built gateways/agents do not accept this parameter. After turning it on, the model determines the output length.
+
    */
   noMaxTokens?: boolean
   supportsSandboxing?: boolean
   /**
-   * 模型在 Cursor 选择器里是否默认启用。缺省 (undefined) 视为**关闭** —
-   * 判定统一走 isModelDefaultOn(), 不要在调用点自己写 ?? / !== false。
+   * Whether the model is enabled by default in the Cursor selector. Default (undefined) is treated as **off** —
+
+   * Use isModelDefaultOn() for determination, and do not write ?? / !== false at the call point.
+
    */
   defaultOn?: boolean
-  /** Fast 模式 — OpenAI: service_tier=priority / Anthropic: fast-mode beta */
+  /** Fast mode — OpenAI: service_tier=priority / Anthropic: fast-mode beta */
+
   fastMode?: boolean
-  /** 模型选择器里 hover 显示的 markdown tooltip (非 max mode) */
+  /** markdown tooltip displayed on hover in model selector (non max mode) */
+
   tooltipMarkdown?: string
-  /** 模型选择器里 hover 显示的 markdown tooltip (max mode 开启时) */
+  /** markdown tooltip displayed on hover in model selector (when max mode is on) */
+
   tooltipMarkdownForMaxMode?: string
 
   /**
-   * Edit 面板参数选项 — 不填则无 Edit 按钮（完全向后兼容）。
+   * Edit panel parameter options - if left blank, there will be no Edit button (fully backwards compatible).
+
    *
-   * 按 provider.type 自动选择生成模式:
+   * Automatically select build mode by provider.type:
+
    *   - anthropic / gemini: thinking (bool toggle) + effort (enum)
-   *   - openai-*:           reasoning (enum, None=关闭)
+   *   - openai-*: reasoning (enum, None=off)
+
    *
-   * effort / reasoning / budget 三者互斥。
+   * effort / reasoning / budget are mutually exclusive.
+
    */
   parameters?: {
-    /** Anthropic/Gemini: 显式 thinking 开关 */
+    /** Anthropic/Gemini: Explicit thinking switch */
+
     thinking?: boolean
-    /** Anthropic/Gemini: effort 档位选项 (与 reasoning/budget 互斥) */
+    /** Anthropic/Gemini: effort gear option (mutually exclusive with reasoning/budget) */
+
     effort?: ThinkingLevel[]
-    /** OpenAI: 单一 reasoning 枚举 — None=关闭 (与 effort/budget 互斥) */
+    /** OpenAI: Single reasoning enum — None=off (mutually exclusive with effort/budget) */
+
     reasoning?: ThinkingLevel[]
-    /** 旧模型 budget 预设 (与 effort/reasoning 互斥) */
+    /** Old model budget default (mutually exclusive with effort/reasoning) */
+
     budget?: number[]
-    /** Context 容量选项 */
+    /** Context capacity options */
+
     context?: number[]
-    /** Fast 模式开关 */
+    /** Fast mode switch */
+
     fast?: boolean
-    /** 用户自定义参数 */
+    /** User-defined parameters */
+
     custom?: Array<{
       id: string
       name: string
@@ -220,12 +274,17 @@ export interface ProviderModel {
 }
 
 /**
- * 模型是否在 Cursor 选择器里默认启用。
+ * Whether the model is enabled by default in the Cursor selector.
+
  *
- * 唯一判定口径: 只有显式 true 才算启用,缺省字段视为关闭 —— 与
- * byokModelBuilder 下发给客户端的 AvailableModel.defaultOn 保持一致。
- * 曾经 AvailableModels 用 `?? false`、GetDefaultModel 用 `!== false`,
- * 导致没写 defaultOn 的模型在选择器里是关的、却被推成默认模型。
+ * The only judgment caliber: only explicit true is considered enabled, and the default field is considered closed - with
+
+ * AvailableModel.defaultOn issued by byokModelBuilder to the client remains consistent.
+
+ * Used to use `?? false` for AvailableModels and `!== false` for GetDefaultModel,
+
+ * As a result, models without defaultOn are turned off in the selector, but are pushed to the default model.
+
  */
 export function isModelDefaultOn(model: ProviderModel): boolean {
   return model.defaultOn === true
@@ -239,29 +298,44 @@ export interface ProviderEntry {
   auth: ProviderAuth
   models: ProviderModel[]
   /**
-   * HTTP 代理 URL — 对 Anthropic / OpenAI provider 生效。
+   * HTTP proxy URL — Valid for Anthropic / OpenAI provider.
+
    *
-   * 用途:
-   *   1. 抓包调试: mitmproxy / Charles 等工具观察最终 LLM request/response
-   *   2. 代理访问: 需要 proxy 才能连接的模型提供商
+   * Purpose:
+
+   *   1. Packet capture and debugging: mitmproxy / Charles and other tools to observe the final LLM request/response
+
+   *   2. Proxy access: Model providers that require proxy to connect
+
    *
-   * 格式: "http://host:port" (undici ProxyAgent 仅支持 HTTP proxy)
-   * 留空则不走代理。
+   * Format: "http://host:port" (undici ProxyAgent only supports HTTP proxy)
+
+   * Leave it blank to disable the agent.
+
    *
-   * Gemini 不支持: @google/genai SDK (经核实含最新 2.7.0) 的 GoogleGenAIOptions /
-   * HttpOptions 均无 fetch/dispatcher 注入点,无法像 Anthropic/OpenAI 那样传
-   * createProxiedFetch。前端对 gemini 隐藏此字段 (provider-fields.tsx)。
+   * Gemini does not support: GoogleGenAIOptions / of @google/genai SDK (verified to include the latest 2.7.0)
+
+   * HttpOptions has no fetch/dispatcher injection point and cannot be passed like Anthropic/OpenAI.
+
+   * createProxiedFetch. The frontend hides this field from gemini (provider-fields.tsx).
+
    */
   proxyUrl?: string
   /**
-   * 自定义请求头 — 每次 LLM 请求时附加。
+   * Custom request header - appended on every LLM request.
+
    *
-   * 用途:
-   *   - Anthropic: anthropic-beta (interleaved-thinking, prompt-caching-scope 等)
-   *   - OpenAI: 自定义 header (如 Helicone 等代理网关需要的 key)
-   *   - 第三方兼容 API: 特定认证或功能头
+   * Purpose:
+
+   *   - Anthropic: anthropic-beta (interleaved-thinking, prompt-caching-scope, etc.)
+
+   *   - OpenAI: Custom header (such as the key required by proxy gateways such as Helicone)
+
+   *   - Third-party compatible API: specific authentication or function headers
+
    *
-   * 示例: { "anthropic-beta": "interleaved-thinking-2025-05-14,prompt-caching-scope-2026-01-05" }
+   * Example: { "anthropic-beta": "interleaved-thinking-2025-05-14,prompt-caching-scope-2026-01-05" }
+
    */
   headers?: Record<string, string>
 }
@@ -272,10 +346,14 @@ export interface ProvidersConfig {
 }
 
 /**
- * BYOK Provider 兜底常量 — server 读不到文件 / 文件损坏时的 fallback。
- * 不放任何 provider,避免"假装有配置"造成的歧义。
- * 首次安装时 installer 会释放一份更丰富的 INITIAL_PROVIDERS 到磁盘,
- * 那部分数据定义在 installer/src/defaults.js。
+ * BYOK Provider covert constant - fallback when the server cannot read the file/the file is damaged.
+
+ * Do not put any provider to avoid ambiguity caused by "pretending to have configuration".
+
+ * When installing for the first time, the installer will release a richer copy of INITIAL_PROVIDERS to the disk.
+
+ * That part of the data is defined in installer/src/defaults.js.
+
  */
 export const DEFAULT_PROVIDERS: ProvidersConfig = {
   $schemaVersion: 1,

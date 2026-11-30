@@ -1,9 +1,12 @@
 import { toBinary } from '@bufbuild/protobuf'
 /**
- * Proto 帧构造回归测试
+ * Proto frame construction regression testing
+
  *
- * 这里不再在生产路径做额外 toBinary 预验证；测试仅覆盖关键帧最终
- * protobuf binary 序列化安全性，以及 MCP image bytes 规范化。
+ * There is no need to do additional toBinary pre-verification in the production path; the test only covers the final keyframe
+
+ * protobuf binary serialization security, and MCP image bytes normalization.
+
  */
 import { describe, expect, it } from 'vitest'
 import { AgentServerMessageSchema } from '../gen/agent_v1_pb'
@@ -12,14 +15,14 @@ import { execMessage, toolCallCompleted, toolCallStarted } from '../handlers/age
 import { buildFileExecToolResult } from '../handlers/agent/toolkit/results/fileToolResults'
 import { normalizeImageData } from '../handlers/agent/toolkit/results/mcpToolResults'
 
-describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
-  it('toolCallStarted: readToolCall 帧安全', () => {
+describe('Key AgentServerMessage frames can be serialized toBinary normally', () => {
+  it('toolCallStarted: readToolCall frame safe', () => {
     const frame = toolCallStarted('call-1', 'readToolCall', { path: '/test.ts' }, 'model-1')
     expect(frame).toBeDefined()
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallStarted: shellToolCall 帧安全', () => {
+  it('toolCallStarted: shellToolCall frame safety', () => {
     const frame = toolCallStarted('call-2', 'shellToolCall', {
       command: 'ls -la',
       workingDirectory: '/tmp',
@@ -28,7 +31,7 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallCompleted: readToolCall 带 success result 帧安全', () => {
+  it('toolCallCompleted: readToolCall with success result frame safety', () => {
     const frame = toolCallCompleted(
       'call-1',
       'readToolCall',
@@ -39,7 +42,7 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallCompleted: readToolCall 带 binary data (图片) result 帧安全', () => {
+  it('toolCallCompleted: readToolCall with binary data (image) result frame safe', () => {
     const fakeImageBytes = new Uint8Array([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
     const frame = toolCallCompleted(
       'call-img',
@@ -61,7 +64,7 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallCompleted: readToolCall 带 dataBlobId result 帧安全', () => {
+  it('toolCallCompleted: readToolCall with dataBlobId result frame safe', () => {
     const blobId = new Uint8Array([0x01, 0x02, 0x03])
     const frame = toolCallCompleted(
       'call-blob',
@@ -83,7 +86,7 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallCompleted: readToolCall 带 error result 帧安全', () => {
+  it('toolCallCompleted: readToolCall with error result frame safety', () => {
     const frame = toolCallCompleted(
       'call-1',
       'readToolCall',
@@ -94,12 +97,12 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('execMessage: readArgs 帧安全', () => {
+  it('execMessage: readArgs frame safe', () => {
     const frame = execMessage(1, 'exec-1', 'readArgs', { path: '/test.ts' })
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('execMessage: mcpArgs 帧安全 (正确构造的 MCP args)', () => {
+  it('execMessage: mcpArgs frame safe (correctly constructed MCP args)', () => {
     const frame = execMessage(1, 'exec-mcp', 'mcpArgs', {
       name: 'browser_navigate',
       args: toProtoValueMap({ url: 'https://example.com' }),
@@ -110,7 +113,7 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('toolCallCompleted: mcpToolCall 带 text content 帧安全', () => {
+  it('toolCallCompleted: mcpToolCall with text content frame safe', () => {
     const frame = toolCallCompleted(
       'call-mcp',
       'mcpToolCall',
@@ -131,8 +134,8 @@ describe('关键 AgentServerMessage 帧可正常 toBinary 序列化', () => {
   })
 })
 
-describe('readToolCall binary data — toJson() base64 string 安全编码', () => {
-  it('buildFileExecToolResult 处理 base64 data (toJson 输出) → toBinary 安全', () => {
+describe('readToolCall binary data — toJson() base64 string secure encoding', () => {
+  it('buildFileExecToolResult handles base64 data (toJson output) → toBinary safe', () => {
     //
     const pngHeader = Buffer.from([0x89, 0x50, 0x4E, 0x47]).toString('base64')
     const envelope = buildFileExecToolResult('readToolCall', {
@@ -141,7 +144,7 @@ describe('readToolCall binary data — toJson() base64 string 安全编码', () 
           path: '/test.png',
           totalLines: 0,
           fileSize: 4,
-          data: pngHeader, // toJson() 会把 bytes 转为 base64 string
+          data: pngHeader, // toJson() will convert bytes to base64 string
         },
       },
     }, { path: '/test.png' })
@@ -150,7 +153,7 @@ describe('readToolCall binary data — toJson() base64 string 安全编码', () 
     expect(() => toBinary(AgentServerMessageSchema, frame)).not.toThrow()
   })
 
-  it('buildFileExecToolResult 处理 dataBlobId → toBinary 安全', () => {
+  it('buildFileExecToolResult handle dataBlobId → toBinary safe', () => {
     //
     const blobId = Buffer.from('blob-123').toString('base64')
     const envelope = buildFileExecToolResult('readToolCall', {
@@ -170,32 +173,32 @@ describe('readToolCall binary data — toJson() base64 string 安全编码', () 
   })
 })
 
-describe('normalizeImageData — MCP image bytes 转换', () => {
-  it('normalizeImageData 将 base64 string 转为 Uint8Array', () => {
+describe('normalizeImageData — MCP image bytes conversion', () => {
+  it('normalizeImageData convert base64 string to Uint8Array', () => {
     const result = normalizeImageData('aGVsbG8=') // "hello" base64
     expect(result).toBeInstanceOf(Uint8Array)
     expect(Buffer.from(result).toString('utf-8')).toBe('hello')
   })
 
-  it('normalizeImageData 对 undefined 返回空 Uint8Array (不 crash)', () => {
+  it('normalizeImageData returns an empty Uint8Array for undefined (no crash)', () => {
     const result = normalizeImageData(undefined)
     expect(result).toBeInstanceOf(Uint8Array)
     expect(result.length).toBe(0)
   })
 
-  it('normalizeImageData 对 null 返回空 Uint8Array (不 crash)', () => {
+  it('normalizeImageData returns an empty Uint8Array for null (no crash)', () => {
     const result = normalizeImageData(null)
     expect(result).toBeInstanceOf(Uint8Array)
     expect(result.length).toBe(0)
   })
 
-  it('normalizeImageData 对 Uint8Array 原样返回', () => {
+  it('normalizeImageData returns Uint8Array unchanged', () => {
     const input = new Uint8Array([1, 2, 3])
     const result = normalizeImageData(input)
     expect(result).toBe(input)
   })
 
-  it('normalizeImageData 对 Buffer 转为 Uint8Array', () => {
+  it('normalizeImageData converts Buffer to Uint8Array', () => {
     const input = Buffer.from('test')
     const result = normalizeImageData(input)
     expect(result).toBeInstanceOf(Uint8Array)

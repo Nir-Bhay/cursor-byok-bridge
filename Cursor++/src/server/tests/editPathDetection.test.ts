@@ -74,8 +74,10 @@ it('normalizes CRLF split across streamed chunks', () => {
 
 it('handles backslash escape at chunk boundary', () => {
   const ext = new EditDeltaExtractor('Edit')
-  // chunk 1 以裸 backslash 结尾 — 转义字符跨 chunk
+  // chunk 1 ends with bare backslash — escape characters across chunks
+
   expect(ext.feed('{"path":"a.ts","old_string":"x","new_string":"hello')).toBe('hello')
-  // chunk 2 开头是 \n 转义序列
+  // chunk 2 begins with the \n escape sequence
+
   expect(ext.feed('\\nworld"}')).toBe('\nworld')
 })

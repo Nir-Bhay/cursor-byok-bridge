@@ -39,7 +39,8 @@ const ALIAS_PROVIDERS: ProvidersConfig = {
 }
 
 function restoreSharedProviders() {
-  // setup.ts 注入的是共享测试 providers; 这里恢复成它, 避免影响同进程其他测试文件
+  // setup.ts injects shared test providers; restore it here to avoid affecting other test files in the same process
+
   setProvidersForTests({
     $schemaVersion: 1,
     providers: [{
@@ -133,7 +134,8 @@ describe('default model alias', () => {
         ],
       }],
     })
-    // GetDefaultModel 不推送 (客户端保留上次选择), 但 "default" 请求仍需可服务
+    // GetDefaultModel does not push (client retains last selection), but "default" requests still need to be serviceable
+
     expect(await handleGetDefaultModel()).toEqual({})
     expect(resolveRequestedModelId('default')).toBe('first')
   })

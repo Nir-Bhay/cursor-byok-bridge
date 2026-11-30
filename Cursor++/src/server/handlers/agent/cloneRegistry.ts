@@ -1,34 +1,52 @@
 /**
- * Clone 血缘 Registry — 记录 Fork Chat 的 source → new 对话映射
+ * Clone Bloodline Registry — Record Fork Chat of source → new Conversation mapping
+
  *
- * 背景:
- *   用户在 Cursor 客户端 "Fork Chat" 时,deepCloneComposer 在客户端本地把整个
- *   对话复制成一个新 composer(重映射所有 bubbleId/blobId)。复制完成后,客户端
- *   会调用 agent.v1.AgentService/NotifyConversationClone 向后端登记这次克隆的
- *   血缘关系(新 conversationId ← 源 conversationId + 源 requestId)。
+ * Background:
+
+ *   When the user "Fork Chat" in the Cursor client, deepCloneComposer converts the entire
+
+ *   The conversation is copied to a new composer (remaps all bubbleIds/blobIds). After copying is complete, the client
+
+ *   Agent.v1.AgentService/NotifyConversationClone will be called to register this clone with the backend.
+
+ *   blood relationship(new conversationId ← source conversationId + source requestId).
+
  *
- *   cloned blob 本身走 UploadConversationBlobs 上传并由 blobStore 缓存,所以 fork
- *   出的对话首次发 Run 时,历史 blob 已在缓存中、可正常重建。NotifyConversationClone
- *   只承载血缘元数据,不含 blob 内容。
+ *   The cloned blob itself is uploaded by UploadConversationBlobs and cached by blobStore, so fork
+
+ *   When the outgoing dialog is run for the first time, the history blob is already in the cache and can be reconstructed normally. NotifyConversationClone
+
+ *   Only carries lineage metadata and does not contain blob content.
+
  *
- * 用途:
- *   1. ACK 客户端调用,避免 unimplemented 报错 + 客户端 3 次重试噪音。
- *   2. 血缘可观测性 — 日志/诊断时能看出某对话是从哪 fork 来的。
- *   3. 为未来扩展留接口(如 transcript 聚合、Privacy Mode 下经 getBlobArgs 回源)。
+ * Purpose:
+
+ *   1. ACK client call to avoid unimplemented error + client retry noise 3 times.
+
+ *   2. Lineage observability - when logging/diagnosing, you can see where a certain conversation came from.
+
+ *   3. Leave interfaces for future expansion (such as transcript aggregation, return to source via getBlobArgs in Privacy Mode).
+
  *
- * 设计与 blobStore 一致:纯内存 Map,简单 LRU 防泄漏。血缘是辅助元数据,
- * 进程重启丢失无碍(fork 对话的历史靠已缓存/已上传的 blob,不依赖此 registry)。
+ * The design is consistent with blobStore: pure memory map, simple LRU to prevent leakage. Lineage is auxiliary metadata,
+
+ * It doesn't matter if the process is restarted (the history of the fork conversation relies on cached/uploaded blobs, not this registry).
+
  */
 import { logger } from '../../logger'
 
 export interface CloneLineage {
-  /** 源对话 id(被 fork 的那个) */
+  /** Source conversation id (the one that was forked) */
+
   sourceConversationId: string
-  /** 源对话最后一个带 requestId 的 bubble 的 requestId(fork 分叉点定位) */
+  /** The requestId of the last bubble with requestId in the source conversation (fork bifurcation point positioning) */
+
   sourceRequestId: string
 }
 
-/** newConversationId → 血缘 */
+/** newConversationId → bloodline */
+
 const cloneLineage = new Map<string, CloneLineage>()
 
 const MAX_LINEAGE_ENTRIES = 5000
@@ -38,7 +56,8 @@ export function registerCloneLineage(newConversationId: string, lineage: CloneLi
     return
   cloneLineage.set(newConversationId, lineage)
   if (cloneLineage.size > MAX_LINEAGE_ENTRIES) {
-    // 简单 LRU:删除最早插入的若干条(Map 保持插入顺序)
+    // Simple LRU: delete the earliest inserted items (Map maintains the insertion order)
+
     const overflow = cloneLineage.size - MAX_LINEAGE_ENTRIES
     let removed = 0
     for (const key of cloneLineage.keys()) {
@@ -53,7 +72,8 @@ export function registerCloneLineage(newConversationId: string, lineage: CloneLi
   )
 }
 
-/** 查某对话是否 fork 自其他对话,返回血缘或 undefined */
+/** Check whether a conversation fork from other conversations,Returns bloodline or undefined */
+
 export function getCloneLineage(conversationId: string): CloneLineage | undefined {
   return cloneLineage.get(conversationId)
 }

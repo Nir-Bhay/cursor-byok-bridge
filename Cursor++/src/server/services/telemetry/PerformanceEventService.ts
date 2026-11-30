@@ -1,8 +1,11 @@
 /**
- * aiserver.v1.PerformanceEventService — 性能事件上报
+ * aiserver.v1.PerformanceEventService — performance event reporting
+
  *
- * 1 方法:
- *   - SubmitPerformanceEvents (unary) — 提交性能事件 (启动时间、渲染延迟等)
+ * 1 method:
+
+ *   - SubmitPerformanceEvents (unary) — Submit performance events (start time, rendering delay, etc.)
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  */

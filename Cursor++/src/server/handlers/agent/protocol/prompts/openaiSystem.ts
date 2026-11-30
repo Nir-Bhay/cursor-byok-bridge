@@ -5,10 +5,13 @@ import { buildDynamicToolCatalogEntries, buildDynamicToolsSection } from '../../
 const XHIGH_FAST_SUFFIX_RE = /-xhigh-fast$/
 
 /**
- * GPT 专用 system prompt — 完全不同的架构
+ * GPT-specific system prompt — a completely different architecture
+
  *
- * 官方 GPT-5.x 使用独立的 prompt 结构,不共享 Claude/Gemini 的 XML 标签模板。
- * 包含 commentary/final 双通道输出概念、editing_constraints、automated_testing_guardrails 等。
+ * The official GPT-5.x uses an independent prompt structure and does not share Claude/Gemini's XML tag template.
+
+ * Contains commentary/final dual-channel output concepts, editing_constraints, automated_testing_guardrails, etc.
+
  */
 export function buildOpenAISystemPrompt(parsed: ParsedRunRequest, promptProfile: ProviderPromptProfile): string {
   const modelName = promptProfile.apiModel || parsed.modelId
@@ -104,9 +107,12 @@ If you need to read the full terminal output, you can read the terminal file dir
   }
 
   // ── Dynamic Tools (MCP namespace) ──
-  // 与 anthropicSystem 同源,见 dynamicTools.ts / analysis/mcp-dynamic-tools.md。
-  // 此前 OpenAI 侧完全没有 MCP 引导段,meta-tool 模式下 LLM 拿不到任何
-  // namespace 线索。
+  // Same origin as anthropoticSystem, see dynamicTools.ts/analysis/mcp-dynamic-tools.md.
+
+  // Previously, there was no MCP boot segment on the OpenAI side, and LLM could not get any in meta-tool mode.
+
+  // namespace clue.
+
   const dynamicToolCatalog = buildDynamicToolCatalogEntries(parsed)
   if (dynamicToolCatalog.length > 0) {
     parts.push(buildDynamicToolsSection(

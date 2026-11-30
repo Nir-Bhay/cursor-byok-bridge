@@ -5,7 +5,8 @@ import { handleSummarizeAction } from '../handlers/agent/summarizeRuntime'
 import { reply } from './doubles'
 import { longHistory, useTempAgentDatabase } from './helpers'
 
-/** 摘要模型的替身: 每个用例设置它的窗口大小和应答方式 */
+/** Summary model stand-in: each use case sets its window size and response mode */
+
 const summaryModel = vi.hoisted(() => ({
   contextTokenLimit: 128_000,
   respond: (): AsyncIterable<unknown> => {
@@ -46,7 +47,8 @@ async function summarize(historyBlobIds: string[]) {
   return frames
 }
 
-/** checkpoint 帧里回写给客户端的历史 blobId 列表 */
+/** List of historical blobIds written back to the client in the checkpoint frame */
+
 function checkpointRoot(frames: AgentServerMessage[]): string[] {
   const checkpoint = frames.find(frame => frame.message.case === 'conversationCheckpointUpdate')
   if (checkpoint?.message.case !== 'conversationCheckpointUpdate')
@@ -60,6 +62,7 @@ it('keeps the usual tail when the model has no configured context window', async
 
   const frames = await summarize(longHistory())
 
-  // 10 条正文按条数留 6 条, 加上系统提示和摘要共 8 条; 窗口未知时不该再按体积削减
+  // Of the 10 articles, 6 are left according to the number of articles, plus system prompts and abstracts, a total of 8 articles; when the window is unknown, it should not be reduced according to the size.
+
   expect(checkpointRoot(frames)).toHaveLength(8)
 })

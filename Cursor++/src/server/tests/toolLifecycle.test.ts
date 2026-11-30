@@ -965,7 +965,8 @@ it('read injects matching Cursor Rules and suggests matching Skills only once', 
   expect(second.resultText).not.toContain('The following skills may be relevant')
 })
 
-// ── GetDynamicTools 大结果溢写: 由客户端 agent-exec 写入工作区所在机器 (远端窗口 / WSL) ──
+// ── GetDynamicTools large result overflow: written by client agent-exec to the machine where the workspace is located (remote window / WSL) ──
+
 
 function largeCursorDynamicTools() {
   return [{

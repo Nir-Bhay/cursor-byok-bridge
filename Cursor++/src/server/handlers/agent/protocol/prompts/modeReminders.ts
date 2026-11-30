@@ -1,12 +1,17 @@
 /**
- * Agent 模式 system_reminder 注入内容
+ * Agent mode system_reminder injection content
+
  *
- * 官方 Cursor 在每条 user message 的 content 前面注入 `<system_reminder>` 标签,
- * 根据当前模式(Ask/Plan/Debug)给出不同的行为约束指令。Agent 模式无额外注入。
+ * The official Cursor injects the `<system_reminder>` tag in front of the content of each user message,
+
+ * Different behavior constraint instructions are given according to the current mode (Ask/Plan/Debug). Agent mode has no additional injection.
+
  *
- * 子代理额外注入递归禁止 + 进度上报指令 (2026-05-02 GPT-5.5 + Haiku 双提取验证)。
+ * Additional sub-agent injection recursion prohibition + progress reporting instructions (2026-05-02 GPT-5.5 + Haiku double extraction verification).
+
  *
- * 来源: analysis/prompts/{ask,plan,debug}/user-reminder.txt (2026-04-17 官方提取)
+ * Source: analysis/prompts/{ask,plan,debug}/user-reminder.txt (Official extraction on 2026-04-17)
+
  */
 import type { ParsedRunRequest } from '../types'
 

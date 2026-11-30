@@ -1,14 +1,20 @@
 /**
- * aiserver.v1.InAppAdService — 应用内广告服务
+ * aiserver.v1.InAppAdService — In-app advertising service
+
  *
- * 3 方法:
- *   - HasSeenAd (unary) — 检查用户是否已看过指定广告 (如 composer_1_5_launch_ad)
- *   - MarkAdAsSeen (unary) — 标记广告已读
- *   - ResetUserAdViews (unary) — 重置广告查看记录
+ * 3 methods:
+
+ *   - HasSeenAd (unary) — Check if the user has seen the specified ad (e.g. composer_1_5_launch_ad)
+
+ *   - MarkAdAsSeen (unary) — mark an ad as read
+
+ *   - ResetUserAdViews (unary) — Reset ad viewing history
+
  *
  * Transport: backendUrl (api2.cursor.sh)
  *
- * BYOK: 返回 hasSeen=true 跳过所有广告
+ * BYOK: Return hasSeen=true to skip all ads
+
  */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { InAppAdService } from '../../gen/aiserver_v1_pb';

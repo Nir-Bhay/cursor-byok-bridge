@@ -17,10 +17,13 @@ import {
 } from '../handlers/agent/dynamicTools'
 
 /**
- * GetDynamicTools 渲染层 —— 1:1 复刻校验。
+ * GetDynamicTools render layer - 1:1 replica verification.
+
  *
- * 所有期望值来自官方实测样本 (analysis/mcp-dynamic-tools.md §4.5),
- * 用 grok-4.5 对 agentn.global.api5.cursor.sh 套取,非推断。
+ * All expected values come from official measured samples (analysis/mcp-dynamic-tools.md §4.5),
+
+ * Use grok-4.5 to extract agentn.global.api5.cursor.sh, not inference.
+
  */
 
 const LONG_DESC = `PROBE_DESC_LISTFUNCS — List functions in the loaded binary. Padding for truncation test: ${'x'.repeat(600)}`
@@ -51,16 +54,17 @@ const NS: DynamicNamespace[] = [
   },
 ]
 
-describe('截断规则', () => {
-  it('超过 200 字符时截断,总长恰好 200', () => {
+describe('Truncation rules', () => {
+  it('Truncated when it exceeds 200 characters, the total length is exactly 200', () => {
     const out = shortenDescription(LONG_DESC)
     expect(out).toHaveLength(200)
     expect(out.endsWith('... [truncated]')).toBe(true)
     expect(out.slice(0, 185)).toBe(LONG_DESC.slice(0, 185))
   })
 
-  it('未超限时原样返回,不加后缀', () => {
-    // 实测未截断样本最长 179,边界内
+  it('If the limit is not exceeded, it will be returned as is without adding a suffix.', () => {
+    // The longest measured untruncated sample is 179, within the boundary
+
     const short = 'x'.repeat(179)
     expect(shortenDescription(short)).toBe(short)
     expect(shortenDescription('x'.repeat(185))).toBe('x'.repeat(185))
@@ -70,34 +74,35 @@ describe('截断规则', () => {
   })
 })
 
-describe('single_tool 模式', () => {
-  it('返回完整 inputSchema 且不截断 description', () => {
+describe('single_tool mode', () => {
+  it('Return the complete inputSchema without truncating the description', () => {
     const r = renderDynamicToolsResult({ namespace: 'user-ida-pro-mcp', toolName: 'list_funcs' }, NS)
     expect(r.mode).toBe('single_tool')
     expect(r.namespace).toBe('user-ida-pro-mcp')
     expect(r.namespaceStatus).toBe('ready')
     const tool = r.tool as Record<string, unknown>
     expect(tool.tool).toBe('list_funcs')
-    expect(tool.description).toBe(LONG_DESC) // 完整,不截断
+    expect(tool.description).toBe(LONG_DESC) // Complete, not truncated
     expect(tool.inputSchema).toBeDefined()
   })
 })
 
-describe('namespace 模式', () => {
-  it('列出该 namespace 全部工具,均带 inputSchema', () => {
+describe('namespace pattern', () => {
+  it('List all tools in this namespace, all with inputSchema', () => {
     const r = renderDynamicToolsResult({ namespace: 'user-ida-pro-mcp' }, NS)
     expect(r.mode).toBe('namespace')
     expect(r.namespaceStatus).toBe('ready')
     const tools = r.tools as Array<Record<string, unknown>>
     expect(tools.map(t => t.tool)).toEqual(['decompile', 'list_funcs'])
     expect(tools.every(t => t.inputSchema !== undefined)).toBe(true)
-    // namespace 模式永不截断
+    // namespace pattern never truncates
+
     expect(tools[1].description).toBe(LONG_DESC)
   })
 })
 
-describe('search 模式', () => {
-  it('跨 namespace 搜索,结果无 inputSchema 且 description 截断', () => {
+describe('search mode', () => {
+  it('Search across namespaces, the result has no inputSchema and the description is truncated', () => {
     const r = renderDynamicToolsResult({ pattern: 'alpha' }, NS)
     expect(r.mode).toBe('search')
     expect(r.pattern).toBe('alpha')
@@ -109,13 +114,13 @@ describe('search 模式', () => {
     expect(matches[0].namespaceStatus).toBeUndefined()
   })
 
-  it('截断长 description', () => {
+  it('Truncate long description', () => {
     const r = renderDynamicToolsResult({ pattern: 'list_funcs' }, NS)
     const matches = r.matches as Array<Record<string, unknown>>
     expect(matches[0].description).toHaveLength(200)
   })
 
-  it('namespace 名命中时先返回 namespace-only match', () => {
+  it('Namespace-only match is returned first when the namespace name is hit.', () => {
     const r = renderDynamicToolsResult({ pattern: 'ida-pro' }, [{
       ...NS[0],
       description: 'IDA integration instructions.',
@@ -129,15 +134,15 @@ describe('search 模式', () => {
     expect(matches.slice(1).map(m => m.tool)).toEqual(['decompile', 'list_funcs'])
   })
 
-  it('非法正则退化为子串匹配而不抛出', () => {
+  it('Illegal regular expressions degenerate into substring matching without throwing', () => {
     const r = renderDynamicToolsResult({ pattern: '[unclosed' }, NS)
     expect(r.mode).toBe('search')
     expect(r.matches).toEqual([])
   })
 })
 
-describe('catalog 模式', () => {
-  it('无参数返回全部 namespace,工具精简且 description 截断', () => {
+describe('catalog mode', () => {
+  it('Returns all namespaces without parameters, the tool is streamlined and the description is truncated', () => {
     const r = renderDynamicToolsResult({}, NS)
     expect(r.mode).toBe('catalog')
     const namespaces = r.namespaces as Array<Record<string, unknown>>
@@ -147,7 +152,7 @@ describe('catalog 模式', () => {
     expect(tools[1].description).toHaveLength(200)
   })
 
-  it('catalog 会把过长 namespaceDescription 同样截到 200 字符', () => {
+  it('The catalog will also cut the namespaceDescription that is too long to 200 characters.', () => {
     const r = renderDynamicToolsResult({}, [{
       name: 'user-docs',
       source: 'mcp',
@@ -159,7 +164,7 @@ describe('catalog 模式', () => {
     expect(ns.namespaceDescription).toHaveLength(200)
   })
 
-  it('cursor 源 namespace 用 namespaceDescription 而非 namespaceStatus', () => {
+  it('Cursor source namespace uses namespaceDescription instead of namespaceStatus', () => {
     const r = renderDynamicToolsResult({}, [
       { name: 'cursor', source: 'cursor', description: 'Native Cursor tools.', tools: [] },
     ])
@@ -169,8 +174,8 @@ describe('catalog 模式', () => {
   })
 })
 
-describe('3.17 namespace 状态', () => {
-  it('把客户端 connected 映射成模型侧 ready,并传播 error_message', () => {
+describe('3.17 namespace status', () => {
+  it('Map client connected to model side ready and propagate error_message', () => {
     const ns = toDynamicNamespace({
       serverName: 'broken',
       serverIdentifier: 'user-broken',
@@ -186,7 +191,7 @@ describe('3.17 namespace 状态', () => {
     expect(normalizeDynamicNamespaceStatus('connected')).toBe('ready')
   })
 
-  it('search 结果携带异常 namespace 的状态与错误', () => {
+  it('The search results carry the status and error of the abnormal namespace', () => {
     const result = renderDynamicToolsResult({ pattern: 'alpha' }, [{
       name: 'user-broken',
       source: 'mcp',
@@ -200,8 +205,8 @@ describe('3.17 namespace 状态', () => {
   })
 })
 
-describe('mcp_auth 追加', () => {
-  it('supportsMcpAuth 时在工具列表末尾补 mcp_auth', () => {
+describe('mcp_auth append', () => {
+  it('When supportsMcpAuth, add mcp_auth at the end of the tool list', () => {
     const ns = toDynamicNamespace(
       {
         serverName: 'ida-pro-mcp',
@@ -214,7 +219,7 @@ describe('mcp_auth 追加', () => {
     expect(ns.tools.map(t => t.tool)).toEqual(['decompile', MCP_AUTH_TOOL.tool])
   })
 
-  it('不支持时不补', () => {
+  it('No supplement will be made if it is not supported', () => {
     const ns = toDynamicNamespace(
       { serverName: 'x', serverIdentifier: 'user-x', status: 'ready', tools: [] },
       false,
@@ -222,7 +227,7 @@ describe('mcp_auth 追加', () => {
     expect(ns.tools).toEqual([])
   })
 
-  it('客户端已提供 mcp_auth 时不重复追加', () => {
+  it('Do not append repeatedly when mcp_auth has been provided by the client', () => {
     const ns = toDynamicNamespace({
       serverName: 'a',
       serverIdentifier: 'user-a',
@@ -239,8 +244,9 @@ describe('mcp_auth 追加', () => {
     expect(ns.status).toBe('ready')
   })
 
-  it('每个 namespace 各自持有独立的 mcp_auth schema 对象', () => {
-    // 共享引用会让一处 mutation 污染所有 namespace
+  it('Each namespace holds an independent mcp_auth schema object', () => {
+    // Shared references can pollute all namespaces with one mutation
+
     const a = toDynamicNamespace({ serverName: 'a', serverIdentifier: 'user-a', status: 'ready', tools: [] }, true)
     const b = toDynamicNamespace({ serverName: 'b', serverIdentifier: 'user-b', status: 'ready', tools: [] }, true)
     expect(a.tools[0].inputSchema).not.toBe(b.tools[0].inputSchema)
@@ -248,14 +254,14 @@ describe('mcp_auth 追加', () => {
   })
 })
 
-describe('未知 namespace', () => {
-  it('返回 not_found 而非抛出', () => {
+describe('Unknown namespace', () => {
+  it('Return not_found instead of throwing', () => {
     const r = renderDynamicToolsResult({ namespace: 'nope' }, NS)
     expect(r.namespaceStatus).toBe('not_found')
     expect(r.error).toContain('nope')
   })
 
-  it('namespace 存在但工具不存在时报 tool 级错误', () => {
+  it('A tool-level error occurs when the namespace exists but the tool does not exist.', () => {
     const r = renderDynamicToolsResult({ namespace: 'user-ida-pro-mcp', toolName: 'nope' }, NS)
     expect(r.mode).toBe('single_tool')
     expect(r.namespaceStatus).toBe('ready')
@@ -263,8 +269,8 @@ describe('未知 namespace', () => {
   })
 })
 
-describe('3.17 参数兼容与大结果溢写', () => {
-  it('优先读取 dynamic namespace,同时兼容旧 server/tool_name 参数', () => {
+describe('3.17 Parameter compatibility and large result overflow', () => {
+  it('Read dynamic namespace first, while being compatible with the old server/tool_name parameter', () => {
     expect(parseDynamicToolsQuery({ namespace: 'new', server: 'old', toolName: 't' })).toEqual({
       namespace: 'new',
       toolName: 't',
@@ -280,11 +286,13 @@ describe('3.17 参数兼容与大结果溢写', () => {
     expect(validateDynamicToolsQuery({ pattern: 'x'.repeat(257) })).toContain('256')
   })
 
-  // 溢写只给出计划, 写盘由客户端 agent-exec 在工作区所在机器执行 (toolRuntime → writeFileViaClient);
-  // 服务端不得在本机落盘 —— 远端窗口里本机路径对 agent-exec 不存在 (Issue #5 同症状)
+  // Only the plan is given for overflow writing, and disk writing is performed by the client agent-exec on the machine where the workspace is located (toolRuntime → writeFileViaClient);
+
+  // The server must not be installed on the local machine - the local path to agent-exec in the remote window does not exist (Issue #5 has the same symptom)
+
   const large = { mode: 'namespace', tools: [{ tool: 'large', description: 'x'.repeat(512) }] }
 
-  it('超过阈值时给出 {projectDir}/agent-tools/{uuid}.txt 写盘计划, 内联内容保留作降级', () => {
+  it('When the threshold is exceeded, {projectDir}/agent-tools/{uuid}.txt disk writing plan is given, and the inline content is retained for downgrade.', () => {
     const serialized = serializeDynamicToolsResult(large, {
       projectDir: '/home/u/.cursor/projects/repo',
       osVersion: 'linux 5.15.0-91-generic',
@@ -296,14 +304,15 @@ describe('3.17 参数兼容与大结果溢写', () => {
     expect(JSON.parse(serialized.content)).toEqual(large)
   })
 
-  it('路径风格取工作区所在机器的 osVersion, 而非服务端平台', () => {
+  it('The path style takes the osVersion of the machine where the workspace is located, not the server platform.', () => {
     const windows = serializeDynamicToolsResult(large, {
       projectDir: 'C:\\Users\\u\\.cursor\\projects\\repo',
       osVersion: 'win32 10.0.22631',
       spillThresholdBytes: 64,
     })
     expect(windows.spill?.path).toMatch(/^C:\\Users\\u\\\.cursor\\projects\\repo\\agent-tools\\[0-9a-f-]{36}\.txt$/)
-    // 本机 Windows + WSL 工作区: osVersion 来自 WSL 里的 agent-exec, 必须用 posix 拼接
+    // Native Windows + WSL workspace: osVersion comes from agent-exec in WSL, must be spliced with posix
+
     const wsl = serializeDynamicToolsResult(large, {
       projectDir: '/home/u/.cursor/projects/repo',
       osVersion: 'linux 5.15.167.4-microsoft-standard-WSL2',
@@ -312,27 +321,27 @@ describe('3.17 参数兼容与大结果溢写', () => {
     expect(wsl.spill?.path).not.toContain('\\')
   })
 
-  it('osVersion 缺失时按 projectDir 形态推断路径风格', () => {
+  it('When osVersion is missing, the path style is inferred according to the projectDir shape.', () => {
     const windows = serializeDynamicToolsResult(large, { projectDir: 'D:\\p', spillThresholdBytes: 64 })
     expect(windows.spill?.path.startsWith('D:\\p\\agent-tools\\')).toBe(true)
     const posixDir = serializeDynamicToolsResult(large, { projectDir: '/p', spillThresholdBytes: 64 })
     expect(posixDir.spill?.path.startsWith('/p/agent-tools/')).toBe(true)
   })
 
-  it('projectDir 缺失时保持内联, 不给写盘计划', () => {
+  it('If projectDir is missing, it will remain inline and no disk writing plan will be given.', () => {
     const serialized = serializeDynamicToolsResult(large, { spillThresholdBytes: 64 })
     expect(serialized.spill).toBeUndefined()
     expect(JSON.parse(serialized.content)).toEqual(large)
   })
 
-  it('溢写成功后的结果指向客户端回报的实际路径', () => {
+  it('The result after successful overwrite points to the actual path reported by the client', () => {
     const serialized = serializeDynamicToolsResult(large, { projectDir: '/p', osVersion: 'darwin 24.6.0', spillThresholdBytes: 64 })
     const content = JSON.parse(renderSpilledDynamicToolsResult({ ...serialized, spill: serialized.spill! }, '/p/agent-tools/actual.txt'))
     expect(content.filePath).toBe('/p/agent-tools/actual.txt')
     expect(content.note).toBe(`Large output has been written to: /p/agent-tools/actual.txt (${serialized.payloadBytes} bytes, ${serialized.spill!.lineCount} lines)`)
   })
 
-  it('小结果保持内联且使用可读 JSON', () => {
+  it('Small results are kept inline and use readable JSON', () => {
     const result = { mode: 'catalog', namespaces: [] }
     const serialized = serializeDynamicToolsResult(result, { projectDir: '/p', spillThresholdBytes: 10_000 })
     expect(serialized.spill).toBeUndefined()
@@ -340,29 +349,29 @@ describe('3.17 参数兼容与大结果溢写', () => {
   })
 })
 
-describe('<dynamic_tools> prompt 段', () => {
+describe('<dynamic_tools> prompt section', () => {
   const servers = [
     { serverIdentifier: 'user-ida-pro-mcp', toolNames: ['decompile', 'list_funcs'] },
     { serverIdentifier: 'user-probe-two', toolNames: ['alpha'], serverUseInstructions: 'USE_ME' },
   ]
 
-  it('namespace name 用 serverIdentifier,工具名逗号分隔', () => {
+  it('namespace name is separated by serverIdentifier and tool name with commas.', () => {
     const s = buildDynamicToolsSection(servers, false)
     expect(s).toContain('<namespace name="user-ida-pro-mcp" tools="decompile, list_funcs" source="mcp" />')
   })
 
-  it('serverUseInstructions 渲染为 namespaceUseInstructions', () => {
+  it('serverUseInstructions renders as namespaceUseInstructions', () => {
     const s = buildDynamicToolsSection(servers, false)
     expect(s).toContain('namespaceUseInstructions="USE_ME"')
   })
 
-  it('supportsMcpAuth 时工具列表含 mcp_auth 且附认证说明', () => {
+  it('supportsMcpAuth When the tool list contains mcp_auth and comes with authentication instructions', () => {
     const s = buildDynamicToolsSection(servers, true)
     expect(s).toContain('tools="decompile, list_funcs, mcp_auth"')
     expect(s).toContain('call `mcp_auth` through `CallDynamicTool`')
   })
 
-  it('descriptor 已含 mcp_auth 时 prompt 不重复列出', () => {
+  it('When descriptor already contains mcp_auth, prompt will not be listed repeatedly.', () => {
     const s = buildDynamicToolsSection([
       { serverIdentifier: 'user-auth', toolNames: ['mcp_auth'] },
     ], true)
@@ -370,19 +379,19 @@ describe('<dynamic_tools> prompt 段', () => {
     expect(s).not.toContain('tools="mcp_auth, mcp_auth"')
   })
 
-  it('不支持认证时既不列 mcp_auth 也不附说明', () => {
+  it('When authentication is not supported, neither mcp_auth nor description is included.', () => {
     const s = buildDynamicToolsSection(servers, false)
     expect(s).not.toContain('mcp_auth')
   })
 
-  it('保留官方原文的关键引导语', () => {
+  it('Retain the key introductory words of the official original text', () => {
     const s = buildDynamicToolsSection(servers, false)
     expect(s).toContain('GetDynamicTools` and `CallDynamicTool')
     expect(s).toContain('Always inspect a tool\'s schema before invoking it with `CallDynamicTool`.')
     expect(s).toContain('... [truncated]')
   })
 
-  it('转义 XML 属性中的引号,避免属性提前闭合', () => {
+  it('Escape quotes in XML attributes to avoid premature closing of attributes', () => {
     const s = buildDynamicToolsSection(
       [{ serverIdentifier: 'srv', toolNames: ['t'], serverUseInstructions: 'say "hi" & <bye>' }],
       false,
@@ -392,7 +401,7 @@ describe('<dynamic_tools> prompt 段', () => {
     expect(s).toContain('&lt;bye&gt;')
   })
 
-  it('合并保留的 cursor namespace，且不会给它追加 mcp_auth', () => {
+  it('Merge the reserved cursor namespace without appending mcp_auth to it', () => {
     const s = buildDynamicToolsSection([{
       serverIdentifier: 'cursor',
       toolNames: ['TodoWrite', 'Task'],
@@ -406,14 +415,14 @@ describe('<dynamic_tools> prompt 段', () => {
   })
 })
 
-describe('内置工具 final profile 分区', () => {
+describe('Built-in tools final profile partition', () => {
   const tool = (name: string) => ({
     name,
     description: `${name} description`,
     inputSchema: { type: 'object', properties: {} },
   })
 
-  it('真实 registry 的核心/meta 工具常驻，Task/TodoWrite 按需发现', () => {
+  it('The core/meta tools of the real registry are resident, and Task/TodoWrite is discovered on demand.', () => {
     const result = partitionCursorBuiltinTools(getCursorAgentTools('anthropic'), true)
     const staticNames = result.staticTools.map(item => item.name)
     const dynamicNames = result.dynamicTools.map(item => item.tool)
@@ -440,7 +449,7 @@ describe('内置工具 final profile 分区', () => {
     expect(dynamicNames).not.toContain('ListMcpResources')
   })
 
-  it('核心工具和 meta tools 常驻，其余进入 cursor namespace', () => {
+  it('Core tools and meta tools are resident, and the rest enter the cursor namespace', () => {
     const result = partitionCursorBuiltinTools([
       tool('Read'),
       tool('Shell'),
@@ -472,7 +481,7 @@ describe('内置工具 final profile 分区', () => {
       .toBe('Use this tool to manage complex multi-step tasks.')
   })
 
-  it('把 Gemini provider 的大写 schema 类型还原为标准 JSON Schema', () => {
+  it('Revert Gemini provider\'s uppercase schema type to standard JSON Schema', () => {
     const result = partitionCursorBuiltinTools([{
       name: 'TodoWrite',
       description: 'Manage todos.',
@@ -487,14 +496,14 @@ describe('内置工具 final profile 分区', () => {
     })
   })
 
-  it('能力关闭时保持 all-static，不丢任何工具', () => {
+  it('Remains all-static when the ability is turned off, no tools are lost', () => {
     const tools = [tool('Read'), tool('TodoWrite')]
     const result = partitionCursorBuiltinTools(tools, false)
     expect(result.staticTools).toEqual(tools)
     expect(result.dynamicTools).toEqual([])
   })
 
-  it('仅在显式 3.17 能力、meta-MCP 或已启用会话中切到 final', () => {
+  it('Only switch to final in explicit 3.17 capabilities, meta-MCP or enabled sessions', () => {
     const base = {
       clientSupportsDynamicTools: false,
       mcpMetaToolEnabled: false,

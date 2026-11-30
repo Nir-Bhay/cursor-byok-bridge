@@ -1,15 +1,19 @@
 /**
- * 版本更新检查
+ * Version update check
+
  *
- * 从 npm registry 查询 @cometix/ccursor 最新版本，
- * 与当前 extension 版本比较，有更新时弹通知。
+ * Query the latest version of @cometix/ccursor from npm registry,
+
+ * Compare with the current extension version, and a notification will pop up when there is an update.
+
  */
 import * as vscode from 'vscode'
 import { version as CURRENT_VERSION } from '../package.json'
 
 const NPM_PACKAGE = '@cometix/ccursor'
 const REGISTRY_URL = `https://registry.npmjs.org/${NPM_PACKAGE}/latest`
-/** 提示用户自行在终端执行；不代跑（可能需管理员/Cursor 关闭等权限） */
+/** Prompts the user to execute it in the terminal by himself; does not run on behalf of the user (may require administrator/Cursor shutdown and other permissions) */
+
 const UPDATE_COMMAND = `npx ${NPM_PACKAGE} update`
 const CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000 // 4 hours
 const STATE_KEY_LAST_CHECK = 'ccursor.updateCheck.lastCheckMs'
@@ -95,9 +99,10 @@ export function startUpdateCheck(
   const lastCheck = state.get<number>(STATE_KEY_LAST_CHECK) ?? 0
   const elapsed = Date.now() - lastCheck
 
-  // 首次或距上次检查超过间隔 → 立即检查
+  // The first time or the interval since the last check has exceeded → Check now
+
   if (elapsed >= CHECK_INTERVAL_MS) {
-    setTimeout(checkOnce, 5000, state, log) // 延迟 5s 避免拖慢 activate
+    setTimeout(checkOnce, 5000, state, log) // Delay 5s avoid slowdowns activate
   }
 
   timer = setInterval(checkOnce, CHECK_INTERVAL_MS, state, log)

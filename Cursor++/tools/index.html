@@ -220,7 +220,7 @@ function msgKeyHints(msg) {
 }
 
 // ── Ingestion ────────────────────────────────────
-const REST_CALL_TIMEOUT = 5000; // ms 内未收到响应则视为独立记录
+const REST_CALL_TIMEOUT = 5000; // ms If no response is received within the period, it will be treated as an independent record.
 const pendingRestCalls = new Map(); // restId -> { timeoutId, call }
 
 function createRestCall(entry) {

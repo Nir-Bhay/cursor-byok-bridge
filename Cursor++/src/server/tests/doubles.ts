@@ -3,18 +3,22 @@ import { onTestFinished, vi } from 'vitest'
 import { SUMMARY_SYSTEM_PROMPT } from '../handlers/agent/summaryPrompt'
 import { resolveProviderRuntime } from '../handlers/llm'
 
-/** 模型的一次应答: 一段文字, 然后正常结束 */
+/** One response from the model: a paragraph of text, then ends normally */
+
 export async function* reply(text: string): AsyncGenerator<LLMStreamEvent> {
   yield { type: 'text_delta', text }
   yield { type: 'done', stopReason: 'end_turn', usage: { inputTokens: 1_000, outputTokens: 20 } }
 }
 
-/** 对话请求怎么应答; 参数是第几次对话请求和请求本身 */
+/** How to respond to the dialogue request; the parameters are the number of dialogue requests and the request itself */
+
 export type ModelAnswer = (attempt: number, request: LLMStreamRequest) => AsyncIterable<LLMStreamEvent>
 
 /**
- * 在当前用例里把 modelId 对应的模型换成替身: 对话请求交给 answer 应答, 摘要请求一律给出一份简短摘要。
- * 返回收到的对话请求, 以及每次摘要请求发生在第几次对话请求之后。
+ * In the current use case, replace the model corresponding to modelId with a substitute: dialogue requests are given to answer responses, and summary requests always provide a brief summary.
+
+ * Returns the conversation requests received, and the number of conversation requests after each summary request.
+
  */
 export function stubModel(modelId: string, answer: ModelAnswer) {
   const conversationRequests: LLMStreamRequest[] = []

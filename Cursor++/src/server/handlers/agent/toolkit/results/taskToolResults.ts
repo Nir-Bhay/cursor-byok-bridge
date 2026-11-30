@@ -75,7 +75,8 @@ function optionalSubagentBackgroundReason(value: unknown): number | undefined {
     }
 }
 
-/** SubagentBackgroundReason 数值 → 可读名 (gen: agent.v1.SubagentBackgroundReason)。 */
+/** SubagentBackgroundReason value → readable name (gen: agent.v1.SubagentBackgroundReason). */
+
 function subagentBackgroundReasonName(reason: number): string {
     switch (reason) {
         case 1: return 'AGENT_REQUEST';
@@ -93,9 +94,12 @@ export function buildTaskExecToolResult(execClientMsg: Record<string, unknown>):
         const durationMs = bigintLike(success.durationMs);
         const backgroundReason = optionalSubagentBackgroundReason(success.backgroundReason);
         const toolCallCount = optionalNumber(success.toolCallCount);
-        // SubagentSuccess (gen: agent.v1.SubagentSuccess) 无 isBackground 字段,
-        // 只有 background_reason(4)。原 bool(success.isBackground) 恒 false 是死代码。
-        // isBackground 应由 backgroundReason != 0 推导 —— 这才是"是否转后台"的原始语义。
+        // SubagentSuccess (gen: agent.v1.SubagentSuccess) no isBackground field,
+
+        // Only background_reason(4). The original bool(success.isBackground) constant false is dead code.
+
+        // isBackground should be derived from backgroundReason != 0 - this is the original semantics of "whether to go to the background".
+
         const isBackground = backgroundReason !== undefined && backgroundReason !== 0;
         return {
             result: {
@@ -134,8 +138,10 @@ export function normalizeTaskToolResult(resultCaseName: string, value: Record<st
     if (resultCaseName === 'success') {
         const backgroundReason = optionalSubagentBackgroundReason(value.backgroundReason);
         const toolCallCount = optionalNumber(value.toolCallCount);
-        // isBackground 同 buildTaskExecToolResult: 由 backgroundReason 推导,
-        // 同时兼容已经显式带了 isBackground 的归一化输入(取或值)。
+        // isBackground is the same as buildTaskExecToolResult: derived from backgroundReason,
+
+        // It is also compatible with normalized input (or value) that has explicitly brought isBackground.
+
         const isBackground = bool(value.isBackground) || (backgroundReason !== undefined && backgroundReason !== 0);
         return envelope('success', {
             conversationSteps: arr(value.conversationSteps).map(normalizeConversationStep),
@@ -164,8 +170,10 @@ export function buildTaskToolResultText(resultCaseName: string, value: Record<st
         if (resultSuffix) parts.push(resultSuffix);
         if (transcriptPath) parts.push(`[Subagent transcript: ${transcriptPath}]`);
 
-        // backgroundReason != 0 → subagent 已转后台,而非真正完成。必须明确告诉 LLM 去轮询,
-        // 否则会被误读成 "Subagent completed"。agentId 即 AwaitShell 的 task_id。
+        // backgroundReason != 0 → subagent has been transferred to the background, rather than actually completed. LLM must be explicitly told to poll,
+
+        // Otherwise it will be misread as "Subagent completed". agentId is the task_id of AwaitShell.
+
         const backgroundReason = optionalSubagentBackgroundReason(value.backgroundReason);
         if (backgroundReason !== undefined && backgroundReason !== 0) {
             const agentId = typeof value.agentId === 'string' ? value.agentId : '';

@@ -27,11 +27,16 @@ const OBSERVED_TRANSCRIPT_TOOLS: Record<Provider, string[]> = {
     'gemini': ['Shell', 'Glob', 'Grep', 'AwaitShell', 'Read', 'Delete', 'Edit', 'Write', 'TodoWrite', 'ReadLints', 'WebSearch', 'WebFetch', 'GenerateImage', 'AskQuestion', 'Task', 'ListMcpResources', 'FetchMcpResource', 'SwitchMode'],
 };
 
-// GetDynamicTools / CallDynamicTool 必须在三家词表里都出现:
-// dynamic namespace 模式 (Cursor 3.15.6) 下第三方 MCP 工具不再逐个注册成 LLM 工具,
-// 而是收进 namespace —— LLM 先用 GetDynamicTools 取 schema,再用 CallDynamicTool 调用。
-// 此前只有 openai 词表含 CallMcpTool,anthropic/gemini 会话即便读到了 schema 也无工具可调
-// (实测 2-Cometixy.log: hasMcpSection=true 但 promptVocabulary 无该工具)。
+// GetDynamicTools / CallDynamicTool must appear in all three vocabularies:
+
+// In dynamic namespace mode (Cursor 3.15.6), third-party MCP tools no longer register as LLM tools one by one.
+
+// Instead, it is included in the namespace - LLM first uses GetDynamicTools to get the schema, and then calls it with CallDynamicTool.
+
+// Previously, only the openai vocabulary included CallMcpTool, anthropopic/gemini, and even if the schema was read in the session, there was no tool to adjust it.
+
+// (Actual test 2-Cometixy.log: hasMcpSection=true but promptVocabulary does not have this tool).
+
 const PROMPT_VOCABULARY: Record<Provider, string[]> = {
     'anthropic': ['Shell', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'ReadLints', 'TodoWrite', 'Task', 'SwitchMode', 'CallDynamicTool', 'GetDynamicTools', 'ListMcpResources', 'FetchMcpResource'],
     'openai-chat': OPENAI_VOCAB,
@@ -82,7 +87,8 @@ class StaticProviderToolCatalog implements ProviderToolCatalog {
 }
 
 export function getProviderToolCatalog(provider: Provider, variant: 'main' | 'fallback' = 'main'): ProviderToolCatalog {
-    // Provider (runtime-config) 和 ProviderType (defaults) 的值域一致
+    // Provider (runtime-config) and ProviderType (defaults) have the same value range
+
     const providerType = provider as ProviderType;
     return new StaticProviderToolCatalog(
         provider,

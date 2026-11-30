@@ -19,13 +19,17 @@ export function emitRollingCheckpoint(params: {
     lastAssistantContent: LLMContentBlock[] | undefined;
     usageTotals: UsageTotals;
     workspaceUris?: string[];
-    /** 当前 provider runtime 的 model name, 用于 reasoning block 的 providerOptions.cursor.modelName */
+    /** The model name of the current provider runtime, providerOptions.cursor.modelName used for reasoning block */
+
     modelName?: string;
-    /** 本次会话中已经读过的文件路径 (Read 工具目标), 未来接入 P5 时从 tool registry 提取 */
+    /** The file path that has been read in this session (Read tool target) will be extracted from the tool registry when connecting to P5 in the future. */
+
     readPaths?: string[];
-    /** 当前工作区的 git repo 列表, 用于 ConversationStateStructure.trackedGitRepoBranches / activeBranchName */
+    /** The git repo list of the current workspace, used for ConversationStateStructure.trackedGitRepoBranches / activeBranchName */
+
     gitRepos?: Array<{ path: string, branchName: string }>;
-    /** Context Window breakdown 分类 token 明细 */
+    /** Context Window breakdown classification token details */
+
     breakdownCategories?: Array<{ id: string, label: string, estimatedTokens: number }>;
 }): AgentServerMessage {
     const rollingAssistantSummary = summarizeAssistantContent(params.lastAssistantContent);
@@ -84,13 +88,17 @@ export function emitFinalCheckpoint(params: {
     lastAssistantContent: LLMContentBlock[] | undefined;
     usageTotals: UsageTotals;
     workspaceUris?: string[];
-    /** 当前 provider runtime 的 model name, 用于 reasoning block 的 providerOptions.cursor.modelName */
+    /** The model name of the current provider runtime, providerOptions.cursor.modelName used for reasoning block */
+
     modelName?: string;
-    /** 本次会话中已经读过的文件路径 (Read 工具目标), 未来接入 P5 时从 tool registry 提取 */
+    /** The file path that has been read in this session (Read tool target) will be extracted from the tool registry when connecting to P5 in the future. */
+
     readPaths?: string[];
-    /** 当前工作区的 git repo 列表, 用于 ConversationStateStructure.trackedGitRepoBranches / activeBranchName */
+    /** The git repo list of the current workspace, used for ConversationStateStructure.trackedGitRepoBranches / activeBranchName */
+
     gitRepos?: Array<{ path: string, branchName: string }>;
-    /** Context Window breakdown 分类 token 明细 */
+    /** Context Window breakdown classification token details */
+
     breakdownCategories?: Array<{ id: string, label: string, estimatedTokens: number }>;
 }): AgentServerMessage {
     const assistantSummary = summarizeAssistantContent(params.lastAssistantContent);

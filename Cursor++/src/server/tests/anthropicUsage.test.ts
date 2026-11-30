@@ -12,7 +12,8 @@ it('anthropic usage reports the whole prompt as inputTokens, cached parts includ
     auth: { kind: 'apiKey', value: 'test-key' },
     models: [],
   } as ProviderEntry)
-  // Anthropic 的 input_tokens 只是没命中缓存的尾巴, 与两个 cache 字段互不相交
+  // Anthropic's input_tokens is just the tail that misses the cache, and is disjoint with the two cache fields.
+
   const usage = { input_tokens: 120, output_tokens: 30, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 2_000 }
   Object.assign(provider, {
     client: {
