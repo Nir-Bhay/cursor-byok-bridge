@@ -146,6 +146,7 @@ Configuration files live in `~/.ccursor/` (`%USERPROFILE%\.ccursor\` on Windows)
 |---|---|
 | **`EPERM` during install on Windows** | Cursor folder requires elevated permissions. Run terminal as Administrator or update folder ACLs. |
 | **Chat stuck on "Planning next moves"** | Cursor 3.30.8+ sends `BidiAppend` via `dataBinary`. Make sure you are running the updated build from this repository which natively decodes `dataBinary`. |
+| **Remote-SSH / GitHub Codespaces not routing** | Remote windows fall back to local `cursor-always-local` (`legacy` topology) so requests reach your local BYOK server. Make sure BYOK is **ON** and click **Reload Window** once if you toggled BYOK after opening the remote window. Also ensure you are using the updated `dataBinary`-compatible build. |
 | **No thinking animation on reasoning models** | Ensure you built `Cursor++` from this repo (`openai-chat.ts` streams `reasoning_content` and `<think>` tags as `thinking_delta`). |
 | **Cannot sign in to Cursor account** | Click **Switch to Official** in the Control Panel sidebar, complete sign-in, then switch BYOK back ON. |
 

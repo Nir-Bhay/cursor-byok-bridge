@@ -22,9 +22,11 @@
 
 ## What is Cursor++? / Cursor++ 是什么?
 
-Cursor++ lets you use **your own LLM API keys** (Anthropic, OpenAI, Google Gemini, or any OpenAI-compatible provider) with [Cursor IDE](https://cursor.com), bypassing the official subscription. It runs a local BYOK server inside Cursor's extension host, intercepts ConnectRPC/REST traffic, and routes LLM requests to your configured providers.
+Cursor BYOK Bridge is an open-source local protocol translation layer for **educational study, API interoperability research, and personal development testing** with [Cursor IDE](https://cursor.com). It runs a local ConnectRPC/REST adapter inside the extension host and routes model requests to your configured LLM API providers (Anthropic, OpenAI, Google Gemini, DeepSeek, Ollama, or any OpenAI-compatible endpoint).
 
-Cursor++ 让你使用**自己的 LLM API Key**（Anthropic / OpenAI / Google Gemini 或任何兼容服务商）驱动 [Cursor IDE](https://cursor.com)，无需官方订阅。它在 Cursor 扩展宿主内运行本地 BYOK 服务器，拦截 ConnectRPC/REST 通信并路由到你配置的服务商。
+Cursor BYOK Bridge 是一个开源的本地协议转换层，旨在用于**教育学习、API 互操作性研究及个人本地开发测试**。它在扩展宿主内运行本地 ConnectRPC/REST 适配器，并将模型请求路由到你配置的标准 LLM API 服务商（Anthropic / OpenAI / Google Gemini / DeepSeek / Ollama 或任何兼容端点）。
+
+> **声明 / Disclaimer:** 本项目仅用于教育、协议研究与个人互操作性测试，与 Anysphere Inc. (Cursor) 无任何关联、赞助或背书关系。使用者须自行遵守相关 API 服务商及软件的服务条款与法律法规。
 
 ---
 
