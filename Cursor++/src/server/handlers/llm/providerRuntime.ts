@@ -168,22 +168,12 @@ export function resolveProviderRuntime(modelId: string): ProviderRuntime {
             if (thinkingLevel && thinkingBudgetTokens) {
                 thinkingBudgetTokens = undefined;
             }
-            // 客户端显式开 thinking 但静态配置无 level/budget 时兜底默认档位
-            // (QS 只开 Thinking Toggle 而顶层 thinking=false 的场景), 与 UI 开 thinking 时的默认值一致
-            if (thinkingOverride?.thinking === true && !thinkingLevel && !thinkingBudgetTokens) {
+            // 只要开启了 thinking 但未配 level/budget, 自动兜底默认档位 (避免崩溃中断对话)
+            if (thinking && !thinkingLevel && !thinkingBudgetTokens) {
                 thinkingLevel = resolved.provider === 'anthropic' ? 'high' : 'medium';
             }
             // 后端校验: thinking 配置合规性
             if (thinking) {
-                if (!thinkingLevel && !thinkingBudgetTokens) {
-                    throw makeByokConnectError({
-                        errorCode: ErrorDetails_Error.CUSTOM,
-                        title: 'Thinking configuration incomplete',
-                        detail: 'Thinking is enabled but neither Level nor Budget is set.\n\nOpen Cursor++ panel → edit the model to set a thinking level or budget.',
-                        isRetryable: false,
-                        additionalInfo: { model: resolved.apiModel },
-                    });
-                }
                 if (!thinkingLevel && thinkingBudgetTokens !== undefined) {
                     if (thinkingBudgetTokens < 1024) {
                         throw makeByokConnectError({
