@@ -18,6 +18,22 @@ function uid(prefix: string) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`
 }
 
+function formatModelDisplayName(apiModel: string): string {
+  const raw = (apiModel || '').trim()
+  if (!raw)
+    return ''
+  const withoutOrg = raw.includes('/') ? raw.split('/').slice(1).join('/') : raw
+  return withoutOrg
+    .replace(/:free$/i, ' (Free)')
+    .replace(/-/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase())
+}
+
+function isLikelyReasoningModel(apiModel: string): boolean {
+  const lower = (apiModel || '').toLowerCase()
+  return /(?:^|[-/])(r1|o1|o3|o4|qwq|reason|thinking|think|deepseek-v4|opus-4|opus-5|sonnet-4|sonnet-5|gemini-2\.5|gemini-3)/.test(lower)
+}
+
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v))
 }
@@ -78,6 +94,8 @@ export function initApp(Alpine: AlpineType) {
     modelExpanded: {} as Record<string, Record<string, boolean>>,
     headersInvalid: {} as Record<string, boolean>,
     remoteModels: {} as Record<string, { loading: boolean, models?: any[], error?: string }>,
+    remoteFilter: {} as Record<string, string>,
+    testingProvider: {} as Record<string, boolean>,
     saveSnapshots: {} as Record<string, { targetIds: string[], snapshots: Record<string, any> }>,
     savingProviders: {} as Record<string, boolean>,
 
@@ -489,6 +507,8 @@ export function initApp(Alpine: AlpineType) {
         id: uid('model'),
         apiModel: '',
         displayName: '',
+        contextTokenLimit: 128000,
+        maxOutputTokens: 8192,
         thinking: false,
         defaultOn: true, // 新建模型默认启用, 避免用户忘记勾选导致客户端看不到
       }
@@ -639,6 +659,17 @@ export function initApp(Alpine: AlpineType) {
 
     saveProvider(pid: string) {
       try {
+        const d = this.ensureDraft(pid)
+        for (const m of d.models || []) {
+          if (m.apiModel?.trim()) {
+            if (!m.displayName?.trim())
+              m.displayName = formatModelDisplayName(m.apiModel)
+            if (m.contextTokenLimit === undefined || m.contextTokenLimit === null || m.contextTokenLimit === '')
+              m.contextTokenLimit = 128000
+            if (!m.noMaxTokens && (m.maxOutputTokens === undefined || m.maxOutputTokens === null || m.maxOutputTokens === ''))
+              m.maxOutputTokens = 8192
+          }
+        }
         const p = this.getProviderView(pid)
         const v = this.validate(pid)
         if (!v.ok) {
@@ -779,18 +810,54 @@ export function initApp(Alpine: AlpineType) {
       this.post('fetchRemoteModels', { pid, draft: JSON.parse(JSON.stringify(draft)) })
     },
 
+    testProvider(pid: string) {
+      this.testingProvider[pid] = true
+      this.fetchRemoteModels(pid)
+    },
+
+    getFilteredRemoteModels(pid: string): any[] {
+      const list = this.remoteModels[pid]?.models || []
+      const q = (this.remoteFilter[pid] || '').trim().toLowerCase()
+      if (!q)
+        return list
+      return list.filter((rm: any) => (rm.id || '').toLowerCase().includes(q))
+    },
+
+    isModelAdded(pid: string, modelId: string): boolean {
+      const d = this.getDraftOrOriginal(pid)
+      return (d?.models || []).some((m: any) => m.apiModel === modelId)
+    },
+
     dismissRemoteModels(pid: string) {
       const { [pid]: _, ...rest } = this.remoteModels
       this.remoteModels = rest
+      delete this.remoteFilter[pid]
     },
 
     applyRemoteModel(pid: string, modelId: string) {
-      this.addModel(pid)
       const d = this.ensureDraft(pid)
+      const existing = (d.models || []).find((x: any) => x.apiModel === modelId)
+      if (existing) {
+        if (!this.modelExpanded[pid])
+          this.modelExpanded[pid] = {}
+        this.modelExpanded[pid][existing.id] = true
+        this.toast(`"${modelId}" is already added`, 'info', 2500)
+        return
+      }
+
+      this.addModel(pid)
       const models = d.models || []
       const lastModel = models[models.length - 1]
       if (lastModel) {
         lastModel.apiModel = modelId
+        lastModel.displayName = formatModelDisplayName(modelId)
+        lastModel.contextTokenLimit = 128000
+        lastModel.maxOutputTokens = 8192
+        if (isLikelyReasoningModel(modelId)) {
+          lastModel.thinking = true
+          if (d.type === 'openai-chat' || d.type === 'openai-responses' || d.type === 'anthropic' || d.type === 'gemini')
+            lastModel.thinkingLevel = 'medium'
+        }
         // 展开新 model 面板
         if (!this.modelExpanded[pid])
           this.modelExpanded[pid] = {}
@@ -876,12 +943,17 @@ export function initApp(Alpine: AlpineType) {
     }
     else if (msg?.type === 'remoteModelsResult') {
       const pid = msg.pid as string
+      const wasTesting = !!s.testingProvider[pid]
+      delete s.testingProvider[pid]
       if (msg.error) {
         s.remoteModels = { ...s.remoteModels, [pid]: { loading: false, error: msg.error } }
-        s.toast(`Fetch models failed: ${msg.error}`, 'error', 6000)
+        s.toast(`${wasTesting ? 'Connection failed' : 'Fetch models failed'}: ${msg.error}`, 'error', 6000)
       }
       else {
-        s.remoteModels = { ...s.remoteModels, [pid]: { loading: false, models: msg.models || [] } }
+        const models = msg.models || []
+        s.remoteModels = { ...s.remoteModels, [pid]: { loading: false, models } }
+        if (wasTesting)
+          s.toast(`Connected! Found ${models.length} model${models.length === 1 ? '' : 's'}.`, 'info', 4000)
       }
     }
     else if (msg?.type === 'catalogResults') {

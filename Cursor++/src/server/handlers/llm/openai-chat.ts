@@ -67,6 +67,9 @@ export class OpenAIChatProvider implements LLMProvider {
         const toolCalls = new Map<number, { id: string; name: string; args: string }>();
         let usage: { inputTokens: number; outputTokens: number; cacheReadTokens?: number } | null = null;
         let sawToolCalls = false;
+        let wasThinking = false;
+        let inThinkTag = false;
+        let thinkBuffer = '';
 
         for await (const chunk of stream) {
             if (chunk.usage) {
@@ -86,16 +89,74 @@ export class OpenAIChatProvider implements LLMProvider {
             }
 
             const choice = chunk.choices?.[0];
-            const delta = choice?.delta;
+            const delta = choice?.delta as Record<string, unknown> | undefined;
             if (!delta) continue;
 
-            if (typeof delta.content === 'string' && delta.content.length > 0) {
-                yield { type: 'text_delta', text: delta.content };
+            // Support reasoning_content (DeepSeek/CommandCode/vLLM/Ollama), reasoning (OpenRouter/OpenAI), thought/thinking
+            const reasoningChunk = delta.reasoning_content ?? delta.reasoning ?? delta.thought ?? delta.thinking;
+            if (typeof reasoningChunk === 'string' && reasoningChunk.length > 0) {
+                wasThinking = true;
+                yield { type: 'thinking_delta', text: reasoningChunk };
             }
 
-            if (delta.tool_calls) {
+            if (typeof delta.content === 'string' && delta.content.length > 0) {
+                let text = delta.content;
+
+                // Handle inline <think>...</think> tags when provider embeds reasoning in content
+                if (!wasThinking && !inThinkTag && text.includes('<think>')) {
+                    const startIdx = text.indexOf('<think>');
+                    const before = text.slice(0, startIdx);
+                    if (before) {
+                        yield { type: 'text_delta', text: before };
+                    }
+                    inThinkTag = true;
+                    wasThinking = true;
+                    text = text.slice(startIdx + 7);
+                }
+
+                if (inThinkTag) {
+                    thinkBuffer += text;
+                    const endIdx = thinkBuffer.indexOf('</think>');
+                    if (endIdx >= 0) {
+                        const thinkingPart = thinkBuffer.slice(0, endIdx);
+                        if (thinkingPart) {
+                            yield { type: 'thinking_delta', text: thinkingPart };
+                        }
+                        yield { type: 'thinking_done' };
+                        wasThinking = false;
+                        inThinkTag = false;
+                        const after = thinkBuffer.slice(endIdx + 8);
+                        thinkBuffer = '';
+                        if (after) {
+                            yield { type: 'text_delta', text: after };
+                        }
+                    } else if (thinkBuffer.length > 8) {
+                        // Flush safe prefix while keeping 8 chars in case </think> spans chunks
+                        const safeLen = thinkBuffer.length - 8;
+                        yield { type: 'thinking_delta', text: thinkBuffer.slice(0, safeLen) };
+                        thinkBuffer = thinkBuffer.slice(safeLen);
+                    }
+                } else {
+                    if (wasThinking) {
+                        yield { type: 'thinking_done' };
+                        wasThinking = false;
+                    }
+                    yield { type: 'text_delta', text };
+                }
+            }
+
+            if (Array.isArray(delta.tool_calls)) {
+                if (wasThinking) {
+                    if (thinkBuffer) {
+                        yield { type: 'thinking_delta', text: thinkBuffer };
+                        thinkBuffer = '';
+                    }
+                    yield { type: 'thinking_done' };
+                    wasThinking = false;
+                    inThinkTag = false;
+                }
                 sawToolCalls = true;
-                for (const tc of delta.tool_calls) {
+                for (const tc of delta.tool_calls as Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>) {
                     const existing = toolCalls.get(tc.index) ?? { id: '', name: '', args: '' };
                     const next = {
                         id: tc.id ?? existing.id,
@@ -127,6 +188,14 @@ export class OpenAIChatProvider implements LLMProvider {
                     }
                 }
             }
+        }
+
+        if (wasThinking) {
+            if (thinkBuffer) {
+                yield { type: 'thinking_delta', text: thinkBuffer };
+                thinkBuffer = '';
+            }
+            yield { type: 'thinking_done' };
         }
 
         yield {

@@ -1,111 +1,135 @@
 <p align="center">
-  English | <a href="README_CN.md">中文</a>
+  <img src="ccursor.png" width="110" alt="Cursor BYOK Bridge" />
+</p>
+
+<h1 align="center">Cursor BYOK Bridge (Enhanced Edition)</h1>
+
+<p align="center">
+  <strong>Local ConnectRPC-to-LLM Protocol Bridge &amp; Bring-Your-Own-Key Extension for Cursor IDE</strong>
 </p>
 
 <p align="center">
-  <img src="ccursor.png" width="120" alt="Cursor++" />
-</p>
-
-<h1 align="center">Cursor++</h1>
-
-<p align="center">
-  <strong>Bring Your Own Key for Cursor IDE</strong>
-</p>
-
-<p align="center">
-  <a href="https://www.npmjs.com/package/@cometix/ccursor"><img src="https://img.shields.io/npm/v/@cometix/ccursor" alt="npm" /></a>
+  <img src="https://img.shields.io/badge/Cursor-3.31%2B%20Compatible-blue" alt="Cursor Compatible" />
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D18-brightgreen" alt="Node.js 18+" />
+  <img src="https://img.shields.io/badge/License-AGPL--3.0-orange" alt="AGPL-3.0 License" />
 </p>
 
 ---
 
-## What is Cursor++?
+> **Educational & Research Purpose Notice:** This project is an open-source local protocol translation layer built strictly for **educational study, API interoperability research, and personal development testing**. Please read the full [Legal & Educational Disclaimer](#legal--educational-disclaimer) before using or modifying this software.
 
-Cursor++ lets you use **your own LLM API keys** (Anthropic, OpenAI, Google Gemini, or any OpenAI-compatible provider) with [Cursor IDE](https://cursor.com), bypassing the official subscription. It runs a local BYOK server inside Cursor's extension host, intercepts ConnectRPC/REST traffic, and routes LLM requests to your configured providers.
+---
+
+## Overview
+
+**Cursor BYOK Bridge** is a local extension and protocol adapter that translates Cursor IDE's internal ConnectRPC/protobuf agent traffic into standard REST/streaming calls for external LLM APIs (OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, Ollama, and any OpenAI-compatible endpoint).
+
+This enhanced fork resolves critical compatibility issues in newer Cursor releases (3.30.8 – 3.31.17+) and upgrades both the streaming engine and the sidebar control panel.
+
+### Key Enhancements Over Upstream
+
+| Area | Improvement |
+|---|---|
+| **Cursor 3.30.8+ / 3.31.17+ Bidi Protocol** | Natively decodes `BidiAppend` payloads sent via `dataBinary` (`Uint8Array`) alongside legacy hex-encoded `data`, eliminating 30-second `"Planning next moves"` timeouts without binary patching `cursor-agent-host`. |
+| **Real-Time Reasoning Streaming** | Captures `delta.reasoning_content` (DeepSeek, CommandCode, vLLM, Ollama), `delta.reasoning` (OpenRouter/OpenAI), `delta.thought`/`thinking`, and inline `<think>...</think>` blocks, streaming them directly as `thinking_delta` / `thinking_done` events into Cursor's native collapsible thinking UI. |
+| **Anthropic `xhigh` Effort Support** | Fixes `mapThinkingLevelToAnthropicEffort` so `xhigh` maps directly to Anthropic SDK's `'xhigh'` tier instead of collapsing into `'max'`. |
+| **Long Tool-Chain Compaction Fix** | Prevents infinite auto-compaction loops during long multi-round agent tool chains using token-aware tail budgeting and CJK-accurate token estimation. |
+| **Polished Control Panel UI** | Adds a live filter box for fetched remote models, `✓` indicators for already-added models, a `Test` connection button with model count feedback, `Thinking` badges on model cards, and smart auto-defaults (`contextTokenLimit: 128000`, `maxOutputTokens: 8192`, auto-formatted display names) so adding custom models never blocks on empty-field validation errors. |
+
+---
+
+## Architecture
+
+```text
+Cursor IDE (Renderer + Extension Host)
+  │
+  ├─ Renderer / Agent Host (ConnectRPC + REST)
+  │    └─ Intercepted & routed to local HTTP/1.1 bridge
+  │
+  └─ Cursor BYOK Bridge (Localhost @ 127.0.0.1:39831)
+       ├─ Fastify + ConnectRPC Server
+       ├─ BidiService (supports both hex `data` & binary `dataBinary`)
+       ├─ Conversation Runtime & Compaction Engine
+       ├─ LLM Provider Adapters:
+       │    ├─ OpenAI Chat & Responses API (+ reasoning_content / <think>)
+       │    ├─ Anthropic Messages API (adaptive thinking + effort levels)
+       │    └─ Google Gemini SDK (thought signatures & streaming)
+       └─ Local Config (~/.ccursor/providers.json, routes.json)
+```
+
+---
+
+## Supported Providers & Endpoints
+
+- **OpenAI** (Chat Completions & Responses API)
+- **Anthropic** (Claude Messages API with adaptive thinking & prompt caching)
+- **Google Gemini** (`@google/genai`)
+- **OpenAI-Compatible Providers:** DeepSeek, OpenRouter, CommandCode, Groq, Together AI, SiliconFlow, Fireworks, Ollama, LM Studio, vLLM, SGLang
 
 ---
 
 ## Quick Start
 
+### Prerequisites
+
+- **Cursor IDE** (tested up to v3.31.17)
+- **Node.js** `>= 18`
+- **pnpm** (`npm install -g pnpm`)
+
+### 1. Build from Source
+
 ```bash
-# Install
-npx @cometix/ccursor install
+git clone https://github.com/Nir-Bhay/cursor-byok-bridge.git
+cd cursor-byok-bridge/Cursor++
 
-# Restart Cursor, then open the Cursor++ sidebar panel to configure providers
-
-# Uninstall
-npx @cometix/ccursor uninstall
-
-# Check installation status
-npx @cometix/ccursor status
+pnpm install
+pnpm run check-types
+node esbuild.js --production
 ```
 
----
+This outputs the compiled extension and webview bundle into `Cursor++/dist/`.
 
-## Features
+### 2. Install & Deploy Extension
 
-- **BYOK Mode Toggle** — Sidebar one-click switch between BYOK and official Cursor
-- **Multi-Provider** — Anthropic, OpenAI (Chat + Responses API), Google Gemini, or any compatible endpoint
-- **Full Agent Mode** — Tool calling, multi-turn conversations, auto-summarization, checkpoint persistence
-- **Model Config UI** — Visual provider/model management with thinking level, context limits, variant display
-- **Error Banner** — LLM errors surface as Cursor's native retry banner with retryable/non-retryable classification
-- **Per-Window Logging** — Each window gets its own log stream, colored output in LogOutputChannel
-- **Hot-Reload** — Config changes take effect without restarting Cursor
-- **22 Agent Tools** — Shell, Read, Grep, Glob, StrReplace, Write, Task, MCP, etc.
-- **Hub Integration** — Device authorization via LinuxDO Connect
-
----
-
-## How It Works
-
-```
-Cursor IDE
-  │
-  ├─ inject-patch (renderer)
-  │   └─ intercept ConnectRPC + REST → route to BYOK server
-  │
-  ├─ always-local-patch (extension host)
-  │   └─ rewrite http/https.request + hot-reload from routes.json
-  │
-  └─ Cursor++ Extension (BYOK Server @ 127.0.0.1:9960)
-      ├─ Fastify + ConnectRPC (27 services)
-      ├─ LLM: Anthropic / OpenAI / Gemini SDK
-      ├─ Agent: multi-round tool-calling orchestrator
-      └─ Config: ~/.ccursor/providers.json + routes.json
-```
-
-All patches create backup files and are fully reversible via `uninstall`.
+1. Run the installer from the `installer/` directory (or deploy `Cursor++/dist/*` into your Cursor installation's `resources/app/extensions/cursor2plus/dist/` directory).
+2. **Windows Note:** If Cursor is installed in a directory with administrator-only ACLs (causing `EPERM` errors), run the installer from an elevated PowerShell/CMD session or grant your user account write access to the Cursor installation folder.
+3. Restart Cursor IDE and open the **Cursor++ Control Panel** from the left Activity Bar.
 
 ---
 
 ## Configuration
 
-Config files are stored in `~/.ccursor/`:
+Configuration files live in `~/.ccursor/` (`%USERPROFILE%\.ccursor\` on Windows):
 
 | File | Purpose |
 |---|---|
-| `providers.json` | LLM provider endpoints, API keys, and model definitions |
-| `routes.json` | BYOK mode toggle + redirect whitelist |
-| `cursor.db` | Conversation persistence (SQLite) |
+| `providers.json` | Provider endpoints, API keys, model IDs, context limits, and thinking flags |
+| `routes.json` | Active BYOK mode toggle and endpoint routing table |
+| `models-catalog.json` | Local model metadata cache for autocomplete |
 
-### Provider Example
+### Example `providers.json`
 
 ```json
 {
+  "$schemaVersion": 1,
   "providers": [
     {
-      "id": "my-anthropic",
-      "name": "Anthropic",
-      "type": "anthropic",
-      "baseUrl": "https://api.anthropic.com",
-      "auth": { "kind": "apiKey", "value": "sk-ant-..." },
+      "id": "deepseek-direct",
+      "name": "DeepSeek",
+      "type": "openai-chat",
+      "baseUrl": "https://api.deepseek.com/v1",
+      "auth": {
+        "kind": "apiKey",
+        "value": "sk-your-api-key-here"
+      },
       "models": [
         {
-          "id": "claude-sonnet-4",
-          "apiModel": "claude-sonnet-4-20250514",
-          "displayName": "Claude Sonnet 4",
+          "id": "deepseek-reasoner",
+          "apiModel": "deepseek-reasoner",
+          "displayName": "DeepSeek Reasoner",
+          "contextTokenLimit": 128000,
+          "maxOutputTokens": 8192,
           "thinking": true,
-          "thinkingLevel": "medium",
-          "contextTokenLimit": 200000,
           "defaultOn": true
         }
       ]
@@ -116,37 +140,26 @@ Config files are stored in `~/.ccursor/`:
 
 ---
 
-## Platform Support
-
-| Platform | Status |
-|---|---|
-| macOS (ARM / Intel) | ✅ |
-| Linux | ✅ |
-| Windows | ✅ |
-
-Requires **Cursor IDE** + **Node.js >= 18**.
-
----
-
 ## Troubleshooting
 
-| Issue | Solution |
+| Symptom | Cause & Solution |
 |---|---|
-| Cannot sign in after install | Toggle BYOK OFF in sidebar panel, then sign in normally |
-| Model not found | Add the model in the sidebar panel or edit `~/.ccursor/providers.json` |
-| LLM 401/403/404 | Check API key and base URL in providers.json |
+| **`EPERM` during install on Windows** | Cursor folder requires elevated permissions. Run terminal as Administrator or update folder ACLs. |
+| **Chat stuck on "Planning next moves"** | Cursor 3.30.8+ sends `BidiAppend` via `dataBinary`. Make sure you are running the updated build from this repository which natively decodes `dataBinary`. |
+| **No thinking animation on reasoning models** | Ensure you built `Cursor++` from this repo (`openai-chat.ts` streams `reasoning_content` and `<think>` tags as `thinking_delta`). |
+| **Cannot sign in to Cursor account** | Click **Switch to Official** in the Control Panel sidebar, complete sign-in, then switch BYOK back ON. |
 
 ---
 
-## Issues & Feedback
+## Legal & Educational Disclaimer
 
-This repository is for **issue tracking and documentation only** — source code is not published.
-
-- [Submit an Issue](https://github.com/CometixSpace/CCursor/issues)
-- [LinuxDO Discussion](https://linux.do/t/topic/1926833)
+1. **Educational & Research Intent:** This repository and all accompanying code are provided strictly for **educational purposes, protocol interoperability research, and local development testing**. It demonstrates how local RPC proxies translate between structured editor agent protocols and public LLM APIs.
+2. **No Affiliation:** This project is an independent open-source effort and is **not affiliated with, endorsed by, sponsored by, or connected to Anysphere Inc. (Cursor)** or any third-party LLM provider mentioned in the documentation. All trademarks, product names, and logos are the property of their respective owners.
+3. **Compliance & Responsibility:** Users are solely responsible for ensuring that their use of this software complies with all applicable laws, third-party API terms of service, and end-user license agreements (EULAs). Do not use this tool in any way that violates platform terms, circumvents paid entitlements improperly, or infringes intellectual property rights.
+4. **No Warranties:** This software is provided **"AS IS"**, without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and non-infringement. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability arising from the use of this software.
 
 ---
 
-<p align="center">
-  <a href="https://ccursor.cometix.dev">Hub</a> · <a href="https://www.npmjs.com/package/@cometix/ccursor">npm</a>
-</p>
+## License
+
+Licensed under the [AGPL-3.0-or-later](LICENSE) license.

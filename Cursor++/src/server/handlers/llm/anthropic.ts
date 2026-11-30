@@ -29,7 +29,7 @@ import { createProxiedFetch } from './proxyFetch';
 import { createTransformDiagnostics, hasTransformMutations, transformMessages } from './transformMessages';
 import { buildDefaultHeaders } from './userAgent';
 
-type AnthropicEffort = 'low' | 'medium' | 'high' | 'max';
+type AnthropicEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 function mapThinkingLevelToAnthropicEffort(level: NonNullable<LLMStreamRequest['thinkingLevel']>): AnthropicEffort {
     switch (level) {
@@ -37,7 +37,7 @@ function mapThinkingLevelToAnthropicEffort(level: NonNullable<LLMStreamRequest['
         case 'low': return 'low';
         case 'medium': return 'medium';
         case 'high': return 'high';
-        case 'xhigh': return 'max';       // Anthropic SDK effort 最高档为 max
+        case 'xhigh': return 'xhigh';
         case 'max': return 'max';
     }
 }
@@ -200,7 +200,9 @@ export class AnthropicProvider implements LLMProvider {
             type: 'done',
             stopReason: finalMessage.stop_reason ?? 'end_turn',
             usage: {
-                inputTokens: finalMessage.usage.input_tokens,
+                // Anthropic 的 input_tokens 不含缓存读写, 三者互不相交; 加起来才是整个 prompt 的规模,
+                // 与 OpenAI / Gemini 的口径 (prompt 总数, 缓存是其子集) 一致。
+                inputTokens: finalMessage.usage.input_tokens + cacheRead + cacheWrite,
                 outputTokens: finalMessage.usage.output_tokens,
                 cacheReadTokens: cacheRead || undefined,
                 cacheWriteTokens: cacheWrite || undefined,

@@ -43,6 +43,13 @@ export function ModelCard() {
       <div class="model-head" x-on:click="$store.app.toggleModelExpand(p.id, m.id)">
         <span class="acc-caret" x-text="$store.app.modelExpanded[p.id]?.[m.id] ? '▼' : '▶'"></span>
         <span class="model-title" x-text="m.displayName || m.apiModel || m.id || '(unnamed model)'"></span>
+        <span
+          x-show="m.thinking === true"
+          title="Reasoning / Thinking enabled"
+          style="font-size:10px;padding:1px 5px;border-radius:3px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);margin-right:6px;flex-shrink:0;"
+        >
+          Thinking
+        </span>
         {/* 右对齐的 defaultOn 开关 — 控制模型是否注册到 Cursor 选择器。
             stop 阻止点击冒泡触发折叠/展开 */}
         <label

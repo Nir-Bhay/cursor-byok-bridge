@@ -17,11 +17,25 @@ export default (router: ConnectRouter) => {
     router.service(BidiService, {
         bidiAppend: async (req) => {
             const requestId = req.requestId?.requestId;
-            if (requestId && req.data) {
-                logger.info({ requestId, dataLen: req.data.length, seqno: Number(req.appendSeqno) }, '[SVC] BidiAppend');
-                appendMessage(requestId, req.data);
+            const payload = req.data && req.data.length > 0
+                ? req.data
+                : req.dataBinary && req.dataBinary.length > 0
+                    ? req.dataBinary
+                    : null;
+            if (requestId && payload) {
+                logger.info({
+                    requestId,
+                    encoding: typeof payload === 'string' ? 'hex' : 'binary',
+                    dataLen: payload.length,
+                    seqno: Number(req.appendSeqno),
+                }, '[SVC] BidiAppend');
+                appendMessage(requestId, payload);
             } else {
-                logger.warn({ hasRequestId: !!requestId, hasData: !!req.data }, '[SVC] BidiAppend missing fields');
+                logger.warn({
+                    hasRequestId: !!requestId,
+                    hasData: !!(req.data && req.data.length > 0),
+                    hasDataBinary: !!(req.dataBinary && req.dataBinary.length > 0),
+                }, '[SVC] BidiAppend missing fields');
             }
             return {};
         },

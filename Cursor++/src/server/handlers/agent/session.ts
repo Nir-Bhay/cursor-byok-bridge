@@ -184,14 +184,17 @@ export function getOrCreateSession(requestId: string): AgentSession {
     return session;
 }
 
-/** BidiAppend 调用时，将消息推入 session 队列 */
-export function appendMessage(requestId: string, data: string): void {
+/** BidiAppend 调用时，将消息推入 session 队列 (支持 hex string 与 binary Uint8Array) */
+export function appendMessage(requestId: string, data: string | Uint8Array): void {
     const session = getOrCreateSession(requestId);
 
-    // data 是 proto string 类型，实际承载的是 protobuf binary 的 hex 字符串表示。
-    // "0ad88200a00012..." → hex decode → protobuf bytes
+    // data 可为 hex string (旧版 Cursor) 或 Uint8Array (Cursor 3.30.8+ dataBinary)
     try {
-        const bytes = Buffer.from(data, 'hex');
+        const bytes = typeof data === 'string'
+            ? Buffer.from(data, 'hex')
+            : data instanceof Uint8Array
+                ? data
+                : Buffer.from(data);
         const clientMsg = fromBinary(AgentClientMessageSchema, bytes);
         const json = toJson(AgentClientMessageSchema, clientMsg) as Record<string, unknown>;
         const keys = Object.keys(json);

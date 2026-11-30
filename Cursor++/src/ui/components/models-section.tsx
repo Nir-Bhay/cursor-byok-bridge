@@ -29,20 +29,38 @@ export function ModelsSection() {
           <div class="remote-models-header">
             <span
               class="remote-models-title"
-              {...{ 'x-text': '\'Available (\' + $store.app.remoteModels[p.id].models.length + \')\'' }}
+              {...{ 'x-text': '\'Available (\' + $store.app.getFilteredRemoteModels(p.id).length + \'/\' + $store.app.remoteModels[p.id].models.length + \')\'' }}
             >
             </span>
             <button class="tiny ghost" {...{ 'x-on:click': '$store.app.dismissRemoteModels(p.id)' }}>✕</button>
           </div>
+          <div style="padding: 4px 6px;">
+            <input
+              type="text"
+              placeholder="Filter models..."
+              style="width: 100%; font-size: 11px; padding: 3px 6px;"
+              {...{
+                'x-bind:value': '$store.app.remoteFilter[p.id] || \'\'',
+                'x-on:input': '$store.app.remoteFilter[p.id] = $event.target.value',
+              }}
+            />
+          </div>
           <div class="remote-models-list">
-            <template {...{ 'x-for': 'rm in $store.app.remoteModels[p.id].models' }}>
+            <template {...{ 'x-for': 'rm in $store.app.getFilteredRemoteModels(p.id)', 'x-bind:key': 'rm.id' }}>
               <div
                 class="remote-model-item"
+                style="display:flex;justify-content:space-between;align-items:center;"
                 {...{
                   'x-on:click': '$store.app.applyRemoteModel(p.id, rm.id)',
-                  'x-text': 'rm.id',
                 }}
               >
+                <span x-text="rm.id" style="overflow:hidden;text-overflow:ellipsis;"></span>
+                <span
+                  x-show="$store.app.isModelAdded(p.id, rm.id)"
+                  style="font-size:10px;opacity:0.75;margin-left:6px;flex-shrink:0;"
+                >
+                  ✓
+                </span>
               </div>
             </template>
           </div>
