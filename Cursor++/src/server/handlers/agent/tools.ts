@@ -141,6 +141,7 @@ export interface ToolCallInfo {
     callId: string;
     name: string;
     input: Record<string, unknown>;
+    parseError?: string;
 }
 
 /**
@@ -276,14 +277,89 @@ export function parseDynamicInvoke(
     const rawArgs = input.arguments ?? input.args;
     const invalidArgs = rawArgs !== undefined
         && (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs));
+    const argsObj = !invalidArgs && rawArgs && typeof rawArgs === 'object'
+        ? { ...(rawArgs as Record<string, unknown>) }
+        : {};
+
+    let namespace = typeof (input.namespace ?? input.server) === 'string'
+        ? String(input.namespace ?? input.server).trim()
+        : '';
+    let toolName = typeof (input.toolName ?? input.tool_name) === 'string'
+        ? String(input.toolName ?? input.tool_name).trim()
+        : '';
+
+    // Recover when LLMs accidentally place namespace/toolName inside arguments instead of top-level.
+    if (!namespace && typeof (argsObj.namespace ?? argsObj.server) === 'string') {
+        namespace = String(argsObj.namespace ?? argsObj.server).trim();
+        delete argsObj.namespace;
+        delete argsObj.server;
+    }
+    if (!toolName && typeof (argsObj.toolName ?? argsObj.tool_name) === 'string') {
+        toolName = String(argsObj.toolName ?? argsObj.tool_name).trim();
+        delete argsObj.toolName;
+        delete argsObj.tool_name;
+    }
+
     return {
-        namespace: String(input.namespace ?? input.server ?? ''),
-        toolName: String(input.toolName ?? input.tool_name ?? ''),
-        args: !invalidArgs && rawArgs && typeof rawArgs === 'object'
-            ? rawArgs as Record<string, unknown>
-            : {},
+        namespace,
+        toolName,
+        args: argsObj,
         invalidArgs,
     };
+}
+
+function matchesMcpServer(tool: AvailableMcpTool, server: string): boolean {
+    if (!server) return false;
+    if (tool.serverIdentifier === server || tool.providerIdentifier === server) return true;
+    const lowerServer = server.toLowerCase();
+    const serverId = tool.serverIdentifier?.toLowerCase() ?? '';
+    const providerId = tool.providerIdentifier?.toLowerCase() ?? '';
+    if (serverId === lowerServer || providerId === lowerServer) return true;
+    // Allow short server names (e.g. "aws-mcp" matching "project-0-Samyoj-aws-mcp").
+    return serverId.endsWith(`-${lowerServer}`) || serverId.endsWith(`_${lowerServer}`);
+}
+
+function stripToolServerPrefix(rawToolName: string): string {
+    const triple = rawToolName.indexOf('___');
+    if (triple >= 0) return rawToolName.slice(triple + 3);
+    const double = rawToolName.indexOf('__');
+    if (double >= 0) return rawToolName.slice(double + 2);
+    return rawToolName;
+}
+
+function findMatchingMcpTool(
+    server: string,
+    toolName: string,
+    availableMcpTools: AvailableMcpTool[],
+): AvailableMcpTool | undefined {
+    const exact = availableMcpTools.find(t =>
+        t.toolName === toolName
+        && (t.serverIdentifier === server || t.providerIdentifier === server));
+    if (exact) return exact;
+
+    const serverFlexible = availableMcpTools.find(t =>
+        t.toolName === toolName && matchesMcpServer(t, server));
+    if (serverFlexible) return serverFlexible;
+
+    const strippedToolName = stripToolServerPrefix(toolName);
+    if (strippedToolName !== toolName) {
+        const strippedMatch = availableMcpTools.find(t =>
+            t.toolName === strippedToolName && (!server || matchesMcpServer(t, server)));
+        if (strippedMatch) return strippedMatch;
+    }
+
+    if (toolName) {
+        const byFullName = availableMcpTools.find(t =>
+            t.name === toolName && (!server || matchesMcpServer(t, server)));
+        if (byFullName) return byFullName;
+    }
+
+    if (!server && toolName) {
+        const candidates = availableMcpTools.filter(t => t.toolName === toolName || t.toolName === strippedToolName);
+        if (candidates.length === 1) return candidates[0];
+    }
+
+    return undefined;
 }
 
 /**
@@ -437,9 +513,8 @@ export function resolveToolCall(
             };
         }
 
-        const matched = availableMcpTools.find(t =>
-            t.toolName === toolName
-            && (t.serverIdentifier === server || t.providerIdentifier === server));
+        const matched = findMatchingMcpTool(server, toolName, availableMcpTools);
+        const resolvedToolName = matched?.toolName ?? toolName;
         // The routing result directly determines which server McpArgs is sent to. What happens when matched=false is
 
         // "Force sending according to the literal value given by LLM" is a hidden path - the client is likely to report tool not found,
@@ -450,6 +525,7 @@ export function resolveToolCall(
             llmToolName,
             namespace: server,
             toolName,
+            resolvedToolName,
             argKeys: Object.keys(args),
             routed: matched
                 ? { name: matched.name, serverIdentifier: matched.serverIdentifier }
@@ -465,10 +541,10 @@ export function resolveToolCall(
         return {
             cursorToolType: 'mcpToolCall',
             sanitizedInput: {
-                name: matched?.name ?? (server ? `${server}-${toolName}` : toolName),
+                name: matched?.name ?? (server ? `${server}-${resolvedToolName}` : resolvedToolName),
                 args,
                 providerIdentifier: matched?.providerIdentifier ?? server,
-                toolName,
+                toolName: resolvedToolName,
                 serverIdentifier: matched?.serverIdentifier ?? server,
             },
         };

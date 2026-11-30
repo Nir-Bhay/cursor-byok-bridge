@@ -72,6 +72,8 @@ export interface AgentSession {
 
      */
     backgroundJobs: Map<string, BackgroundJob>;
+    /** Pending kvServerMessage.setBlobArgs IDs waiting for client setBlobResult ACKs. */
+    pendingKvSetBlobIds: Set<number>;
     /** env.terminalsFolder — Terminal file path {terminalsFolder}/{shellId}.txt used to construct the background shell */
 
     terminalsFolder?: string;
@@ -106,7 +108,62 @@ export function createEphemeralSession(requestId: string): AgentSession {
         listeners: new Set(),
         closed: false,
         backgroundJobs: new Map(),
+        pendingKvSetBlobIds: new Set(),
     };
+}
+
+export function trackPendingKvSetBlob(session: AgentSession | null | undefined, id: number): void {
+    if (!session || !Number.isFinite(id)) return;
+    session.pendingKvSetBlobIds.add(id);
+}
+
+export function ackKvSetBlobFromClientMessage(session: AgentSession, json: Record<string, unknown>): boolean {
+    if (!('kvClientMessage' in json)) return false;
+    const kv = json.kvClientMessage as Record<string, unknown> | undefined;
+    if (!kv || !('setBlobResult' in kv)) return false;
+    const id = Number(kv.id ?? 0);
+    if (Number.isFinite(id)) {
+        session.pendingKvSetBlobIds.delete(id);
+    }
+    notifyAll(session);
+    return true;
+}
+
+export async function waitForPendingKvAcks(
+    session: AgentSession,
+    maxWaitMs = 350,
+): Promise<void> {
+    if (
+        session.pendingKvSetBlobIds.size === 0
+        || session.closed
+        || session.cancelledReason !== undefined
+        || maxWaitMs <= 0
+    ) {
+        return;
+    }
+
+    await new Promise<void>((resolve) => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            session.listeners.delete(onNotify);
+            resolve();
+        };
+        const onNotify = () => {
+            if (
+                session.pendingKvSetBlobIds.size === 0
+                || session.closed
+                || session.cancelledReason !== undefined
+            ) {
+                finish();
+            }
+        };
+        const timer = setTimeout(finish, maxWaitMs);
+        session.listeners.add(onNotify);
+        onNotify();
+    });
 }
 
 /**
@@ -185,6 +242,9 @@ function ingestSessionMessage(session: AgentSession, json: Record<string, unknow
             session.cancelledReason = cancelReason;
             logger.info({ requestId: session.requestId, reason: cancelReason }, '[CANCEL] client cancelled the run');
         }
+    }
+    else if (ackKvSetBlobFromClientMessage(session, json)) {
+        return;
     }
     else {
         session.messages.push(json);

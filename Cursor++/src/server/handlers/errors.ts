@@ -267,6 +267,12 @@ function inferRetryable(rawMessage: string): boolean {
   if (/reasoning_effort.*not supported|does not support.*reasoning/i.test(msg))
     return false
 
+  // Invalid credentials / unknown model / unsupported param — must fix config instead of looping
+  if (/invalid_api_key|incorrect api key|invalid api key|model_not_found|unsupported parameter|unknown parameter/i.test(msg))
+    return false
+  if (/model .* does not exist/i.test(msg))
+    return false
+
   // Other — can be retryed
 
   return true

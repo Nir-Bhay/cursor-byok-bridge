@@ -734,10 +734,6 @@ function resolveAgentMode(mode: string): AgentMode {
  * Translate LLM streaming events into a sequence of Cursor AgentServerMessage frames
 
  */
-function delay(ms: number): Promise<void> {
-  return new Promise(resolve => setTimeout(resolve, ms))
-}
-
 export async function* translateStream(
   events: AsyncIterable<LLMStreamEvent>,
   stepId: string = '1',
@@ -757,37 +753,43 @@ export async function* translateStream(
   let lastContentTime = startTime
   let idleHintSent = false
 
-  while (true) {
-    const nextPromise = iterator.next()
-    let nextResult: IteratorResult<LLMStreamEvent>
-
+  try {
     while (true) {
-      const raced = await Promise.race([
-        nextPromise.then(value => ({ kind: 'next' as const, value })),
-        delay(keepAliveMs).then(() => ({ kind: 'heartbeat' as const })),
-      ])
+      const nextPromise = iterator.next()
+      let nextResult: IteratorResult<LLMStreamEvent>
 
-      if (raced.kind === 'heartbeat') {
-        // Idle window period idle hint: There is no new event for a long time after the content is generated → Inject a signal to let the client go to "Generating response"
+      while (true) {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const raced = await Promise.race([
+          nextPromise.then(value => ({ kind: 'next' as const, value })),
+          new Promise<{ kind: 'heartbeat' }>((resolve) => {
+            timer = setTimeout(() => resolve({ kind: 'heartbeat' as const }), keepAliveMs)
+          }),
+        ]).finally(() => {
+          if (timer !== undefined) clearTimeout(timer)
+        })
 
-        // Client state machine: streaming_text → (thinkingCompleted) → waiting_server_next → (heartbeat) → inference
+        if (raced.kind === 'heartbeat') {
+          // Idle window period idle hint: There is no new event for a long time after the content is generated → Inject a signal to let the client go to "Generating response"
 
-        if (!idleHintSent && textChars > 0 && Date.now() - lastContentTime >= IDLE_HINT_AFTER_MS) {
-          idleHintSent = true
-          yield thinkingCompleted(0)
-          streamLogger.debug('[LLM] idle hint: thinkingCompleted(0) injected')
+          // Client state machine: streaming_text → (thinkingCompleted) → waiting_server_next → (heartbeat) → inference
+
+          if (!idleHintSent && textChars > 0 && Date.now() - lastContentTime >= IDLE_HINT_AFTER_MS) {
+            idleHintSent = true
+            yield thinkingCompleted(0)
+            streamLogger.debug('[LLM] idle hint: thinkingCompleted(0) injected')
+          }
+          yield heartbeat()
+          continue
         }
-        yield heartbeat()
-        continue
+
+        nextResult = raced.value
+        break
       }
 
-      nextResult = raced.value
-      break
-    }
-
-    if (nextResult.done) {
-      break
-    }
+      if (nextResult.done) {
+        break
+      }
 
     const event = nextResult.value
     eventCount++
@@ -908,6 +910,12 @@ export async function* translateStream(
         }, `[LLM] stream done (${thinkingChars}t/${textChars}c in ${dur}ms, stop=${event.stopReason})`)
         break
       }
+    }
+    }
+  }
+  finally {
+    if (typeof iterator.return === 'function') {
+      await iterator.return().catch(() => {})
     }
   }
 }

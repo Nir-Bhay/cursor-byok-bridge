@@ -2,7 +2,9 @@ import { randomUUID } from 'crypto';
 import type { AgentServerMessage } from '../../gen/agent_v1_pb';
 import { workspaceUris, type ParsedRunRequest } from './protocol';
 import type { AgentSession } from './session';
+import { trackPendingKvSetBlob, waitForPendingKvAcks } from './session';
 import { heartbeat, checkpoint, kvMessage, summary, summaryCompleted, summaryStarted } from './stream';
+import { iterateWithHeartbeat } from './wait';
 import { clampTokenDetails, computeContextUsagePercent } from './usage';
 import { resolveProviderRuntime } from '../llm';
 import { hydrateHistoryEntries, repairHistoryEntries } from './historyManager';
@@ -28,7 +30,10 @@ export async function* handleSummarizeAction(
 
     // For display, it has been clamped to at least 1. When using it for judgment, "unknown" will be regarded as "a window with only 1 token".
 
-    const contextTokenLimit = parsed.contextTokenLimit ?? route.contextTokenLimit;
+    const rawLimit = parsed.contextTokenLimit ?? route.contextTokenLimit;
+    const contextTokenLimit = route.contextTokenLimit > 0 && rawLimit > route.contextTokenLimit
+        ? route.contextTokenLimit
+        : rawLimit;
     const compactionPlan = planCompaction(historyEntries, contextTokenLimit);
     const contextUsagePercent = computeContextUsagePercent(currentTokenDetails.usedTokens, currentTokenDetails.maxTokens);
     const generationId = randomUUID();
@@ -148,7 +153,6 @@ export async function* handleSummarizeAction(
         keepTail: compactionPlan.keepTail.length,
     }, '[SUMMARIZE] LLM summary starting');
 
-    let lastHeartbeatTime = Date.now();
     try {
         const llmStream = route.provider.stream({
             model: route.model,
@@ -159,16 +163,14 @@ export async function* handleSummarizeAction(
             ],
         });
 
-        for await (const event of llmStream) {
-            if (event.type === 'text_delta') {
-                summaryText += event.text;
-                yield summary(event.text);
+        for await (const item of iterateWithHeartbeat(llmStream)) {
+            if (item.kind === 'heartbeat') {
+                yield item.frame;
+                continue;
             }
-            // Continuously yield heartbeat during LLM generation to prevent misjudgment by the client stall detector
-
-            if (Date.now() - lastHeartbeatTime >= 4000) {
-                yield heartbeat();
-                lastHeartbeatTime = Date.now();
+            if (item.value.type === 'text_delta') {
+                summaryText += item.value.text;
+                yield summary(item.value.text);
             }
         }
     } catch (error) {
@@ -202,9 +204,12 @@ export async function* handleSummarizeAction(
         previousSummaryArchiveIds: parsed.historySummaryArchiveIds,
     });
 
+    trackPendingKvSetBlob(session, 1);
     yield kvMessage(1, artifacts.summaryBlobId, artifacts.summaryBlobData);
     for (const [index, archiveBlob] of artifacts.archiveBlobs.entries()) {
-        yield kvMessage(2 + index, archiveBlob.blobId, archiveBlob.blobData, archiveBlob.blobDataRaw);
+        const id = 2 + index;
+        trackPendingKvSetBlob(session, id);
+        yield kvMessage(id, archiveBlob.blobId, archiveBlob.blobData, archiveBlob.blobDataRaw);
     }
 
     const compactedUsedTokens = clampTokenDetails(
@@ -243,4 +248,8 @@ export async function* handleSummarizeAction(
         },
     );
     yield summaryCompleted(hookMessage ?? 'Chat context summarized.');
+    if (session) {
+        await waitForPendingKvAcks(session, 350);
+    }
+    yield heartbeat();
 }

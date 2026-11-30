@@ -65,6 +65,42 @@ export function buildExecToolResult(
     }
 }
 
+export function formatExecClientErrorMessage(cursorToolType: string, rawMessage: string): string {
+    const msg = rawMessage.trim() || 'client tool execution failed';
+    if (
+        cursorToolType === 'mcpToolCall'
+        && /\b(unauthorized|unauthenticated|401|oauth|token expired|invalid_token)\b/i.test(msg)
+    ) {
+        return `${msg}. MCP server authentication expired or is unauthorized. Stop retrying this MCP tool call and instruct the user to re-authenticate or reconnect the MCP server in Cursor Settings -> Tools & MCP.`;
+    }
+    if (/deadline_exceeded|timed out|timeout/i.test(msg)) {
+        return `${msg}. The client tool execution timed out before finishing.`;
+    }
+    return msg;
+}
+
+export function buildExecClientThrowResult(
+    cursorToolType: string,
+    rawMessage: string,
+    input: Record<string, unknown>,
+): ToolResultEnvelope {
+    const message = formatExecClientErrorMessage(cursorToolType, rawMessage);
+    if (cursorToolType === 'shellToolCall') {
+        return buildShellToolResult(input, {
+            stdout: '',
+            stderr: message,
+            exitCode: 1,
+        });
+    }
+    if (cursorToolType === 'readMcpResourceToolCall') {
+        return { result: { case: 'error', value: { error: message, uri: str(input.uri) } } };
+    }
+    if (cursorToolType === 'readToolCall' || cursorToolType === 'editToolCall' || cursorToolType === 'deleteToolCall') {
+        return { result: { case: 'error', value: { path: str(input.path), error: message, message } } };
+    }
+    return { result: { case: 'error', value: { error: message, message } } };
+}
+
 export function buildLocalToolResult(cursorToolType: string, input: Record<string, unknown>): ToolResultEnvelope {
     return buildLocalInteractionToolResult(cursorToolType, input)
         ?? { result: { case: 'error', value: { message: `unsupported local tool ${cursorToolType}` } } };

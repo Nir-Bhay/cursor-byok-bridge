@@ -15,6 +15,27 @@ export class AgentRunAbortedError extends Error {
     }
 }
 
+export class ExecToolClientError extends Error {
+    readonly execMessageId: number;
+    readonly errorCode?: string;
+    readonly clientStackTrace?: string;
+
+    constructor(
+        message: string,
+        opts: { execMessageId: number; errorCode?: string; clientStackTrace?: string },
+    ) {
+        super(message);
+        this.name = 'ExecToolClientError';
+        this.execMessageId = opts.execMessageId;
+        this.errorCode = opts.errorCode;
+        this.clientStackTrace = opts.clientStackTrace;
+    }
+}
+
+export function isExecToolClientError(error: unknown): error is ExecToolClientError {
+    return error instanceof ExecToolClientError;
+}
+
 export function isAgentRunAbortedError(error: unknown): error is AgentRunAbortedError {
     return error instanceof AgentRunAbortedError;
 }
@@ -56,12 +77,35 @@ function getExecThrowForId(msg: Record<string, unknown>, execMessageId: number):
     return Number(thrown.id) === execMessageId ? thrown : null;
 }
 
-function buildExecAbortError(execThrow: Record<string, unknown>, execMessageId: number): AgentRunAbortedError {
-    const error = typeof execThrow.error === 'string' && execThrow.error.trim().length > 0
-        ? execThrow.error
-        : 'exec client aborted the current run';
+const EXEC_ABORT_THROW_RE = /\b(AbortError|signal is aborted|exec client aborted|client cancelled|run aborted|user stopped)\b/i;
+
+function isExecAbortThrow(error: string, errorCode?: string, stackTrace?: string): boolean {
+    if (!error.trim()) return true;
+    if (errorCode === 'ABORTED' || errorCode === 'CANCELLED' || errorCode === 'CANCELED') return true;
+    return EXEC_ABORT_THROW_RE.test(error) || (typeof stackTrace === 'string' && EXEC_ABORT_THROW_RE.test(stackTrace));
+}
+
+function buildExecThrowError(execThrow: Record<string, unknown>, execMessageId: number): Error {
+    const rawError = typeof execThrow.error === 'string' && execThrow.error.trim().length > 0
+        ? execThrow.error.trim()
+        : '';
     const clientStackTrace = typeof execThrow.stackTrace === 'string' ? execThrow.stackTrace : undefined;
-    return new AgentRunAbortedError(error, { execMessageId, clientStackTrace });
+    const errorCode = typeof execThrow.errorCode === 'string' && execThrow.errorCode.trim().length > 0
+        ? execThrow.errorCode.trim()
+        : undefined;
+
+    if (isExecAbortThrow(rawError, errorCode, clientStackTrace)) {
+        return new AgentRunAbortedError(
+            rawError || 'exec client aborted the current run',
+            { execMessageId, clientStackTrace },
+        );
+    }
+
+    return new ExecToolClientError(rawError, {
+        execMessageId,
+        errorCode,
+        clientStackTrace,
+    });
 }
 
 export async function waitForExecMessageMatching(
@@ -76,37 +120,21 @@ export async function waitForExecMessageMatching(
         timeoutMs,
     );
     // A client interrupt (cancelAction) will cause waitForMessageMatching to return null immediately.
-
-    // Convert to AgentRunAbortedError and take the same clean ending path as exec throw ——
-
-    // Otherwise, the tool will continue running with the null result.
-
+    // Convert to AgentRunAbortedError and take the same clean ending path as explicit abort throws.
     throwIfSessionCancelled(session);
     if (!msg) return null;
 
     const execThrow = getExecThrowForId(msg, execMessageId);
     if (execThrow) {
-        throw buildExecAbortError(execThrow, execMessageId);
+        throw buildExecThrowError(execThrow, execMessageId);
     }
     return msg;
 }
 
-function delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-/**
- * Continuously yield heartbeat while waiting for Promise to prevent the Cursor stall detector from misjudging that the connection is disconnected.
-
- *
- * The return value is passed through the return value of the async generator, allowing the caller to use `yield*` to obtain the result:
-
- *   const response = yield* waitForPromiseWithHeartbeat(promise)
- */
-export async function* waitForPromiseWithHeartbeat<T>(
+async function* raceHeartbeats<T>(
     promise: Promise<T>,
-    intervalMs = AGENT_HEARTBEAT_INTERVAL_MS,
-): AsyncGenerator<AgentServerMessage, T, void> {
+    getIntervalMs: number | (() => number),
+): AsyncGenerator<'tick', T, void> {
     let settled = false;
     let result: T;
     let failure: unknown;
@@ -123,17 +151,85 @@ export async function* waitForPromiseWithHeartbeat<T>(
     );
 
     while (!settled) {
+        const waitMs = Math.max(1, typeof getIntervalMs === 'function' ? getIntervalMs() : getIntervalMs);
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const raced = await Promise.race([
             wrapped.then(() => 'done' as const),
-            delay(intervalMs).then(() => 'tick' as const),
-        ]);
+            new Promise<'tick'>((resolve) => {
+                timer = setTimeout(() => resolve('tick'), waitMs);
+            }),
+        ]).finally(() => {
+            if (timer !== undefined) clearTimeout(timer);
+        });
         if (raced === 'tick' && !settled) {
-            yield heartbeat();
+            yield 'tick';
         }
     }
 
     if (failure !== undefined) throw failure;
     return result!;
+}
+
+/**
+ * Continuously yield heartbeat while waiting for Promise to prevent the Cursor stall detector from misjudging that the connection is disconnected.
+ *
+ * The return value is passed through the return value of the async generator, allowing the caller to use `yield*` to obtain the result:
+ *   const response = yield* waitForPromiseWithHeartbeat(promise)
+ */
+export async function* waitForPromiseWithHeartbeat<T>(
+    promise: Promise<T>,
+    intervalMs = AGENT_HEARTBEAT_INTERVAL_MS,
+): AsyncGenerator<AgentServerMessage, T, void> {
+    const gen = raceHeartbeats(promise, intervalMs);
+    while (true) {
+        const step = await gen.next();
+        if (step.done) return step.value;
+        yield heartbeat();
+    }
+}
+
+export type HeartbeatStreamEvent<T> =
+    | { kind: 'heartbeat'; frame: AgentServerMessage }
+    | { kind: 'value'; value: T };
+
+/**
+ * Iterate an AsyncIterable while guaranteeing periodic heartbeat frames even during slow TTFB or
+ * long silent reasoning stretches where no user-visible deltas are emitted.
+ */
+export async function* iterateWithHeartbeat<T>(
+    iterable: AsyncIterable<T>,
+    intervalMs = AGENT_HEARTBEAT_INTERVAL_MS,
+): AsyncGenerator<HeartbeatStreamEvent<T>, void, void> {
+    const iterator = iterable[Symbol.asyncIterator]();
+    let lastHeartbeatAt = Date.now();
+    try {
+        while (true) {
+            const gen = raceHeartbeats(
+                Promise.resolve().then(() => iterator.next()),
+                () => Math.max(1, intervalMs - (Date.now() - lastHeartbeatAt)),
+            );
+            let nextResult: IteratorResult<T>;
+            while (true) {
+                const step = await gen.next();
+                if (step.done) {
+                    nextResult = step.value;
+                    break;
+                }
+                lastHeartbeatAt = Date.now();
+                yield { kind: 'heartbeat', frame: heartbeat() };
+            }
+            if (nextResult.done) return;
+            if (Date.now() - lastHeartbeatAt >= intervalMs) {
+                lastHeartbeatAt = Date.now();
+                yield { kind: 'heartbeat', frame: heartbeat() };
+            }
+            yield { kind: 'value', value: nextResult.value };
+        }
+    } finally {
+        if (typeof iterator.return === 'function') {
+            await iterator.return().catch(() => {});
+        }
+    }
 }
 
 export async function* waitForMessageMatchingWithHeartbeat(
@@ -195,6 +291,20 @@ export async function* waitForExecStreamCloseWithHeartbeat(
     );
 }
 
+export async function* drainExecStreamCloseWithHeartbeat(
+    session: AgentSession,
+    execMessageId: number,
+    timeoutMs: number | null = null,
+    intervalMs = AGENT_HEARTBEAT_INTERVAL_MS,
+): AsyncGenerator<AgentServerMessage, Record<string, unknown> | null, void> {
+    try {
+        return yield* waitForExecStreamCloseWithHeartbeat(session, execMessageId, timeoutMs, intervalMs);
+    } catch (error) {
+        if (isExecToolClientError(error)) return null;
+        throw error;
+    }
+}
+
 /** Wait for exec result + stream close (Promise form, used for Promise.all concurrency) */
 
 export async function awaitExecResultAndClose(
@@ -213,7 +323,9 @@ export async function awaitExecResultAndClose(
         execMessageId,
         msg => isExecStreamCloseForId(msg, execMessageId),
         5_000,
-    ).catch(() => {});
+    ).catch((err) => {
+        if (isAgentRunAbortedError(err)) throw err;
+    });
     return execResult;
 }
 

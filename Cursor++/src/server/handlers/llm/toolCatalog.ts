@@ -52,7 +52,7 @@ const CANONICAL_INTENTS: CanonicalToolIntent[] = [
     { id: 'glob', aliases: ['Glob', 'glob', 'file_search'] },
     { id: 'grep', aliases: ['Grep', 'grep', 'rg', 'grep_search'] },
     { id: 'read_lints', aliases: ['ReadLints', 'read_lints'] },
-    { id: 'shell', aliases: ['Shell', 'shell', 'run_terminal_command'] },
+    { id: 'shell', aliases: ['Shell', 'shell', 'Bash', 'bash', 'run_terminal_command'] },
     { id: 'web_search', aliases: ['WebSearch', 'web_search'] },
     { id: 'web_fetch', aliases: ['WebFetch', 'web_fetch'] },
     { id: 'ask_question', aliases: ['AskQuestion', 'ask_question'] },

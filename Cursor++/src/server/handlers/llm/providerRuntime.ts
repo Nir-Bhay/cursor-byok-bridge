@@ -21,6 +21,7 @@ import {
 import type { SemanticTurn } from './semanticConversation';
 import { llmMessageToStoredMessage } from './storedTranscript';
 import { filterToolsForMode } from '../agent/toolkit/types';
+import { onProvidersChange } from '../../config/providersStore';
 
 export interface PreparedProviderConversation {
     normalizedMessages: LLMMessage[];
@@ -77,7 +78,22 @@ export interface ProviderRuntime {
  * resetProviderInstanceCache() reset (currently only used for testing, watch can be added to automatically reset during production).
 
  */
-const providerInstances = new Map<string, LLMProvider>();
+const providerInstances = new Map<string, { fingerprint: string; instance: LLMProvider }>();
+
+onProvidersChange(() => {
+    providerInstances.clear();
+});
+
+function fingerprintProviderEntry(entry: ProviderEntry): string {
+    return JSON.stringify([
+        entry.type,
+        entry.baseUrl,
+        entry.auth.kind,
+        entry.auth.value,
+        entry.proxyUrl ?? '',
+        entry.headers ?? null,
+    ]);
+}
 
 function instantiateProvider(entry: ProviderEntry): LLMProvider {
     switch (entry.type) {
@@ -89,12 +105,14 @@ function instantiateProvider(entry: ProviderEntry): LLMProvider {
 }
 
 function getProviderForEntry(entry: ProviderEntry): LLMProvider {
-    let inst = providerInstances.get(entry.id);
-    if (!inst) {
-        inst = instantiateProvider(entry);
-        providerInstances.set(entry.id, inst);
+    const fingerprint = fingerprintProviderEntry(entry);
+    const cached = providerInstances.get(entry.id);
+    if (!cached || cached.fingerprint !== fingerprint) {
+        const instance = instantiateProvider(entry);
+        providerInstances.set(entry.id, { fingerprint, instance });
+        return instance;
     }
-    return inst;
+    return cached.instance;
 }
 
 export function resetProviderInstanceCache(): void {

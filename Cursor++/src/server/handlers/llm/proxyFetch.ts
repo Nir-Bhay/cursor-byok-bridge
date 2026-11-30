@@ -15,7 +15,7 @@
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import tls from 'node:tls'
-import { ProxyAgent, fetch as undiciFetch } from 'undici'
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici'
 import { logger } from '../../logger'
 
 // ── System certificate reading (inline from @vscode/proxy-agent) ──
@@ -86,17 +86,45 @@ function getCaCerts(): string[] {
  * - proxyUrl is empty: undici fetch + Agent (direct connection, no proxy)
 
  */
+const DIRECT_CONNECT_TIMEOUT_MS = 20_000
+const DIRECT_HEADERS_TIMEOUT_MS = 240_000
+const DIRECT_BODY_TIMEOUT_MS = 180_000
+const DIRECT_KEEPALIVE_TIMEOUT_MS = 30_000
+const DIRECT_KEEPALIVE_MAX_TIMEOUT_MS = 120_000
+
+let directAgentSingleton: Agent | null = null
+
+function getDirectAgent(): Agent {
+  if (!directAgentSingleton) {
+    directAgentSingleton = new Agent({
+      connectTimeout: DIRECT_CONNECT_TIMEOUT_MS,
+      headersTimeout: DIRECT_HEADERS_TIMEOUT_MS,
+      bodyTimeout: DIRECT_BODY_TIMEOUT_MS,
+      keepAliveTimeout: DIRECT_KEEPALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeout: DIRECT_KEEPALIVE_MAX_TIMEOUT_MS,
+    })
+  }
+  return directAgentSingleton
+}
+
 export function createProxiedFetch(proxyUrl: string | undefined): typeof globalThis.fetch {
   if (proxyUrl) {
     const ca = getCaCerts()
     const dispatcher = new ProxyAgent({
       uri: proxyUrl,
       requestTls: { ca },
+      connectTimeout: DIRECT_CONNECT_TIMEOUT_MS,
+      headersTimeout: DIRECT_HEADERS_TIMEOUT_MS,
+      bodyTimeout: DIRECT_BODY_TIMEOUT_MS,
+      keepAliveTimeout: DIRECT_KEEPALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeout: DIRECT_KEEPALIVE_MAX_TIMEOUT_MS,
     })
     logger.info({ proxyUrl, caCount: ca.length }, '[PROXY] LLM fetch via proxy')
     return ((input: any, init?: any) =>
       undiciFetch(input, { ...init, dispatcher })) as unknown as typeof globalThis.fetch
   }
 
-  return undiciFetch as unknown as typeof globalThis.fetch
+  const dispatcher = getDirectAgent()
+  return ((input: any, init?: any) =>
+    undiciFetch(input, { ...init, dispatcher })) as unknown as typeof globalThis.fetch
 }

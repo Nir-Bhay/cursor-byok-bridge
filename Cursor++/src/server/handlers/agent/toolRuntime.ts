@@ -106,19 +106,20 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
     const execArgsType = mapToolToExecArgs(cursorToolType);
     const modelCallId = `${params.conversationId}-${params.round}-${tc.callId.slice(-4)}`;
 
-    if (resolvedTool.resolutionError) {
+    const rejectionError = tc.parseError ?? resolvedTool.resolutionError;
+    if (rejectionError) {
         // The call is rejected before entering the life cycle - the error will only be fed back to LLM, if not logged
 
-        // Completely invisible on the server side. Here is the unified exit for all rejected paths (the parameter type is illegal,
+        // Completely invisible on the server side. Here is the unified exit for all rejected paths (malformed JSON args,
 
-        // cursor namespace (unregistered tools, etc.), just put this one to cover it, there is no need to make up for it branch by branch.
+        // parameter type is illegal, cursor namespace unregistered tools, etc.).
 
         logger.warn({
             round: params.round,
             callId: tc.callId,
             llmToolName: tc.name,
             cursorToolType,
-            error: resolvedTool.resolutionError,
+            error: rejectionError,
         }, '[DYNAMIC-TOOLS] tool call rejected before execution');
         const startedArgs = buildToolArgs(tc.name, resolvedTool.sanitizedInput, tc.callId, {
             conversationId: params.conversationId,
@@ -132,7 +133,7 @@ async function* runToolCallInner(params: Parameters<typeof runToolCall>[0]): Asy
             toolName: tc.name,
             callId: tc.callId,
             startedArgs,
-            rawToolResult: { result: { case: 'error', value: { error: resolvedTool.resolutionError } } },
+            rawToolResult: { result: { case: 'error', value: { error: rejectionError, message: rejectionError } } },
             input: resolvedTool.sanitizedInput,
             modelCallId,
         });

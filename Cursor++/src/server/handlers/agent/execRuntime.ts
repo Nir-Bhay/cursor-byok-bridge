@@ -3,8 +3,10 @@ import { logger } from '../../logger';
 import type { ProviderRoundContext } from '../llm/providerRuntime';
 import type { LLMContentBlock, LLMMessage } from '../llm/types';
 import {
+    buildExecClientThrowResult,
     buildExecToolResult,
     buildShellToolResult,
+    formatExecClientErrorMessage,
     type ToolResultEnvelope,
 } from './toolResults';
 import { finalizeToolCall } from './toolLifecycle';
@@ -12,8 +14,9 @@ import { shellToolCallStderrDelta, shellToolCallStdoutDelta } from './stream';
 import { registerBackgroundJob, type AgentSession } from './session';
 import type { ReadContextState } from './contextCatalog';
 import {
+    drainExecStreamCloseWithHeartbeat,
+    isExecToolClientError,
     waitForExecClientMessageWithHeartbeat,
-    waitForExecStreamCloseWithHeartbeat,
     waitForShellExecEventWithHeartbeat,
 } from './wait';
 
@@ -143,34 +146,54 @@ export async function* finalizeExecTool(params: {
             }
         };
 
+        let shellClientError: string | undefined;
+
         logger.info({ tool: params.toolName, callId: params.callId }, '[TOOL] waiting for shell approval/execution start');
-        const firstShellMsg = yield* waitForShellExecEventWithHeartbeat(params.session, params.execMessageId, null);
-        if (firstShellMsg) {
-            yield* processShellMessage(firstShellMsg);
-        } else {
+        try {
+            const firstShellMsg = yield* waitForShellExecEventWithHeartbeat(params.session, params.execMessageId, null);
+            if (firstShellMsg) {
+                yield* processShellMessage(firstShellMsg);
+            } else {
+                done = true;
+            }
+
+            while (!done) {
+                const shellMsg = yield* waitForShellExecEventWithHeartbeat(params.session, params.execMessageId, null);
+                if (!shellMsg) {
+                    done = true;
+                    break;
+                }
+                yield* processShellMessage(shellMsg);
+            }
+        } catch (error) {
+            if (!isExecToolClientError(error)) throw error;
+            shellClientError = formatExecClientErrorMessage(params.cursorToolType, error.message);
+            logger.warn({
+                tool: params.toolName,
+                callId: params.callId,
+                execMessageId: error.execMessageId,
+                errorCode: error.errorCode,
+                error: shellClientError,
+            }, '[TOOL] shell exec client threw non-abort error; returning shell failure');
             done = true;
         }
 
-        while (!done) {
-            const shellMsg = yield* waitForShellExecEventWithHeartbeat(params.session, params.execMessageId, null);
-            if (!shellMsg) {
-                done = true;
-                break;
-            }
-            yield* processShellMessage(shellMsg);
-        }
+        const effectiveStderr = shellClientError
+            ? [stderr, shellClientError].filter(Boolean).join('\n')
+            : stderr;
+        const effectiveExitCode = shellClientError && exitCode === 0 ? 1 : exitCode;
 
         const finalized = finalizeToolCall({
             roundContext: params.roundContext,
             messages: params.messages,
-                        cursorToolType: params.cursorToolType,
+            cursorToolType: params.cursorToolType,
             toolName: params.toolName,
             callId: params.callId,
             startedArgs: params.startedArgs,
             rawToolResult: buildShellToolResult(params.input, {
                 stdout,
-                stderr,
-                exitCode,
+                stderr: effectiveStderr,
+                exitCode: effectiveExitCode,
                 cwd,
                 localExecutionTimeMs: localExecTime,
                 rejected,
@@ -187,44 +210,56 @@ export async function* finalizeExecTool(params: {
         logger.info({
             tool: params.toolName,
             stdoutLen: stdout.length,
-            stderrLen: stderr.length,
-            exitCode,
+            stderrLen: effectiveStderr.length,
+            exitCode: effectiveExitCode,
             execTime: localExecTime,
         }, '[TOOL] shell exec completed');
     } else {
-        const execResult = yield* waitForExecClientMessageWithHeartbeat(
-            params.session,
-            params.execMessageId,
-            null,
-        );
-        if (execResult && 'execClientMessage' in execResult) {
-            const ecm = execResult.execClientMessage as Record<string, unknown>;
-            const finalized = finalizeToolCall({
-                roundContext: params.roundContext,
-                messages: params.messages,
-                                cursorToolType: params.cursorToolType,
-                toolName: params.toolName,
-                callId: params.callId,
-                startedArgs: params.startedArgs,
-                rawToolResult: buildExecToolResult(params.cursorToolType, ecm, params.input),
-                input: params.input,
-                modelCallId: params.modelCallId,
-                readContext: params.readContext,
-            });
-            toolResult = finalized.toolResult;
-            completedFrame = finalized.frame;
-            if (finalized.imageBlock && params.imageCollector)
-                params.imageCollector.push(finalized.imageBlock);
-            logger.info({ tool: params.toolName }, '[TOOL] exec result received');
-        } else {
-            logger.warn({ tool: params.toolName }, '[TOOL] exec ended without result');
-        }
+        try {
+            const execResult = yield* waitForExecClientMessageWithHeartbeat(
+                params.session,
+                params.execMessageId,
+                null,
+            );
+            if (execResult && 'execClientMessage' in execResult) {
+                const ecm = execResult.execClientMessage as Record<string, unknown>;
+                const finalized = finalizeToolCall({
+                    roundContext: params.roundContext,
+                    messages: params.messages,
+                    cursorToolType: params.cursorToolType,
+                    toolName: params.toolName,
+                    callId: params.callId,
+                    startedArgs: params.startedArgs,
+                    rawToolResult: buildExecToolResult(params.cursorToolType, ecm, params.input),
+                    input: params.input,
+                    modelCallId: params.modelCallId,
+                    readContext: params.readContext,
+                });
+                toolResult = finalized.toolResult;
+                completedFrame = finalized.frame;
+                if (finalized.imageBlock && params.imageCollector)
+                    params.imageCollector.push(finalized.imageBlock);
+                logger.info({ tool: params.toolName }, '[TOOL] exec result received');
+            } else {
+                logger.warn({ tool: params.toolName }, '[TOOL] exec ended without result');
+            }
 
-        yield* waitForExecStreamCloseWithHeartbeat(
-            params.session,
-            params.execMessageId,
-            null,
-        );
+            yield* drainExecStreamCloseWithHeartbeat(
+                params.session,
+                params.execMessageId,
+                null,
+            );
+        } catch (error) {
+            if (!isExecToolClientError(error)) throw error;
+            logger.warn({
+                tool: params.toolName,
+                callId: params.callId,
+                execMessageId: error.execMessageId,
+                errorCode: error.errorCode,
+                error: error.message,
+            }, '[TOOL] exec client threw non-abort error; returning tool error result');
+            toolResult = buildExecClientThrowResult(params.cursorToolType, error.message, params.input);
+        }
     }
 
     if (!completedFrame) {

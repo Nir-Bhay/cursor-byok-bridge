@@ -93,6 +93,7 @@ export class GeminiProvider implements LLMProvider {
         let inputTokens = 0;
         let outputTokens = 0;
         let sawToolCalls = false;
+        let finishReason: string | undefined;
         let syntheticToolCallCounter = 0;
         let wasThinking = false;
         let lastThoughtSignature: string | undefined;
@@ -103,6 +104,11 @@ export class GeminiProvider implements LLMProvider {
             if (chunk.usageMetadata) {
                 inputTokens = chunk.usageMetadata.promptTokenCount ?? 0;
                 outputTokens = chunk.usageMetadata.candidatesTokenCount ?? 0;
+            }
+
+            const candidateFinishReason = chunk.candidates?.[0]?.finishReason;
+            if (candidateFinishReason) {
+                finishReason = String(candidateFinishReason);
             }
 
             const parts = chunk.candidates?.[0]?.content?.parts;
@@ -143,7 +149,11 @@ export class GeminiProvider implements LLMProvider {
 
         yield {
             type: 'done',
-            stopReason: sawToolCalls ? 'tool_use' : 'end_turn',
+            stopReason: sawToolCalls
+                ? 'tool_use'
+                : finishReason === 'MAX_TOKENS'
+                    ? 'max_tokens'
+                    : 'end_turn',
             usage: { inputTokens, outputTokens },
         };
     }

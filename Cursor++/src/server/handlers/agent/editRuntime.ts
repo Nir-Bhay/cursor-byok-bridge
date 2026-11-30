@@ -27,10 +27,12 @@ import {
     toolCallStarted,
 } from './stream';
 import { finalizeToolCall } from './toolLifecycle';
+import { formatExecClientErrorMessage } from './toolResults';
 import type { AgentSession } from './session';
 import {
+    drainExecStreamCloseWithHeartbeat,
+    isExecToolClientError,
     waitForExecClientMessageWithHeartbeat,
-    waitForExecStreamCloseWithHeartbeat,
 } from './wait';
 import type { EditPlan } from './toolkit/editPlans';
 import { applyStringEditToContent } from './toolkit/definitions/Edit';
@@ -193,8 +195,14 @@ export async function* writeFileViaClient(params: {
         fileText: params.fileText,
         toolCallId: params.toolCallId,
     });
-    const frame = yield* waitForExecClientMessageWithHeartbeat(params.session, execId, null);
-    yield* waitForExecStreamCloseWithHeartbeat(params.session, execId, null);
+    let frame: Record<string, unknown> | null;
+    try {
+        frame = yield* waitForExecClientMessageWithHeartbeat(params.session, execId, null);
+        yield* drainExecStreamCloseWithHeartbeat(params.session, execId, null);
+    } catch (error) {
+        if (!isExecToolClientError(error)) throw error;
+        return { error: formatExecClientErrorMessage('editToolCall', error.message) };
+    }
     const error = extractWriteError(frame);
     if (error) return { error };
     const success = resultOneof(obj(obj(frame?.execClientMessage).writeResult))?.value ?? {};
@@ -326,8 +334,21 @@ export async function* finalizeEditToolCall(params: {
 
     const readExecMsgId = params.allocateExecMessageId();
     yield execMessage(readExecMsgId, `${callId}-read`, 'readArgs', { path, toolCallId: callId });
-    const readFrame = yield* waitForExecClientMessageWithHeartbeat(params.session, readExecMsgId, null);
-    yield* waitForExecStreamCloseWithHeartbeat(params.session, readExecMsgId, null);
+    let readFrame: Record<string, unknown> | null;
+    try {
+        readFrame = yield* waitForExecClientMessageWithHeartbeat(params.session, readExecMsgId, null);
+        yield* drainExecStreamCloseWithHeartbeat(params.session, readExecMsgId, null);
+    } catch (error) {
+        if (!isExecToolClientError(error)) throw error;
+        const message = formatExecClientErrorMessage('readToolCall', error.message);
+        logger.warn({ tool: params.toolName, callId, path, error: message }, '[EDIT] client read threw error');
+        yield finalizeEditResult({
+            ...params,
+            startedArgs: editArgs,
+            rawToolResult: { result: { case: 'error', value: { path, message } } },
+        });
+        return;
+    }
     yield heartbeat();
 
     const readOutcome = extractReadOutcome(readFrame);
@@ -379,8 +400,21 @@ export async function* finalizeEditToolCall(params: {
         toolCallId: callId,
         ...(plan.kind === 'editNotebook' ? { returnFileContentAfterWrite: true, fileBytes: new Uint8Array() } : {}),
     });
-    const writeFrame = yield* waitForExecClientMessageWithHeartbeat(params.session, writeExecMsgId, null);
-    yield* waitForExecStreamCloseWithHeartbeat(params.session, writeExecMsgId, null);
+    let writeFrame: Record<string, unknown> | null;
+    try {
+        writeFrame = yield* waitForExecClientMessageWithHeartbeat(params.session, writeExecMsgId, null);
+        yield* drainExecStreamCloseWithHeartbeat(params.session, writeExecMsgId, null);
+    } catch (error) {
+        if (!isExecToolClientError(error)) throw error;
+        const message = formatExecClientErrorMessage('editToolCall', error.message);
+        logger.warn({ tool: params.toolName, callId, path, error: message }, '[EDIT] client write threw error');
+        yield finalizeEditResult({
+            ...params,
+            startedArgs: editArgs,
+            rawToolResult: { result: { case: 'error', value: { path, message } } },
+        });
+        return;
+    }
 
     const writeError = extractWriteError(writeFrame);
     if (writeError) {

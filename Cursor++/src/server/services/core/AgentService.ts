@@ -46,7 +46,7 @@ import { registerCloneLineage } from '../../handlers/agent/cloneRegistry'
 import { ModelNotFoundError } from '../../handlers/models/mapper'
 import { makeByokConnectError, makeModelNotFoundError, makeProviderError } from '../../handlers/errors'
 import { ErrorDetails_Error } from '../../gen/aiserver_v1_shared_pb'
-import { closeSession, createEphemeralSession, getOrCreateSession, markSessionClosed, pushSessionMessage, waitForMessage } from '../../handlers/agent/session'
+import { ackKvSetBlobFromClientMessage, closeSession, createEphemeralSession, getOrCreateSession, markSessionClosed, pushSessionMessage, waitForMessage } from '../../handlers/agent/session'
 import { logger } from '../../logger'
 
 /**
@@ -130,8 +130,13 @@ export default (router: ConnectRouter) => {
             if (next.done)
               break
             const msg = toJson(AgentClientMessageSchema, next.value) as Record<string, unknown>
-            if ('clientHeartbeat' in msg || 'kvClientMessage' in msg)
+            if ('clientHeartbeat' in msg)
               continue
+            if ('kvClientMessage' in msg) {
+              if (ackKvSetBlobFromClientMessage(session, msg))
+                continue
+              continue
+            }
             pushSessionMessage(session, msg)
           }
         }

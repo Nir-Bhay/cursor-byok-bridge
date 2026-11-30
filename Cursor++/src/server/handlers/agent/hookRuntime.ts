@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import type { AgentServerMessage } from '../../gen/agent_v1_pb';
+import { logger } from '../../logger';
 import { execMessage } from './stream';
-import { waitForExecClientMessageWithHeartbeat } from './wait';
+import { isExecToolClientError, waitForExecClientMessageWithHeartbeat } from './wait';
 import type { AgentSession } from './session';
 
 export async function* executePreCompactHook(params: {
@@ -37,7 +38,18 @@ export async function* executePreCompactHook(params: {
         },
     });
 
-    const response = yield* waitForExecClientMessageWithHeartbeat(params.session, params.execMessageId, 15_000);
+    let response: Record<string, unknown> | null;
+    try {
+        response = yield* waitForExecClientMessageWithHeartbeat(params.session, params.execMessageId, 15_000);
+    } catch (error) {
+        if (!isExecToolClientError(error)) throw error;
+        logger.warn({
+            conversationId: params.conversationId,
+            execMessageId: params.execMessageId,
+            error: error.message,
+        }, '[HOOK] preCompact hook failed on client; continuing without userMessage');
+        return undefined;
+    }
     const execClientMessage = response?.execClientMessage as Record<string, unknown> | undefined;
     const executeHookResult = execClientMessage?.executeHookResult as Record<string, unknown> | undefined;
     const hookResponse = executeHookResult?.response as Record<string, unknown> | undefined;

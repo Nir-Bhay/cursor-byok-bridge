@@ -125,9 +125,23 @@ export async function ensureProvidersFile(): Promise<ProvidersConfig> {
   })
 }
 
+type ProvidersChangeListener = () => void
+const changeListeners: ProvidersChangeListener[] = []
+
+/** Register providers.json change callback (for cross-instance state synchronization) */
+
+export function onProvidersChange(fn: ProvidersChangeListener): () => void {
+  changeListeners.push(fn)
+  return () => {
+    const idx = changeListeners.indexOf(fn)
+    if (idx >= 0)
+      changeListeners.splice(idx, 1)
+  }
+}
+
 export async function updateProviders(updater: (draft: ProvidersConfig) => void): Promise<ProvidersConfig> {
   const path = getProvidersFilePath()
-  return withSerial(path, () => {
+  const nextConfig = await withSerial(path, () => {
     const current = withFallback(readJsonOrNull<Partial<ProvidersConfig>>(path))
     updater(current)
     writeJsonAtomic(path, current)
@@ -135,6 +149,9 @@ export async function updateProviders(updater: (draft: ProvidersConfig) => void)
     reverseIndex = rebuildIndex(cache)
     return cache
   })
+  for (const fn of changeListeners)
+    fn()
+  return nextConfig
 }
 
 /** Reverse search: modelId → {provider, model} */
@@ -183,32 +200,18 @@ export function setProvidersForTests(config: ProvidersConfig): void {
 
 // ── File monitoring: external changes (other instances / manual editing) automatic reload ──
 
-
-type ProvidersChangeListener = () => void
-const changeListeners: ProvidersChangeListener[] = []
-let watching = false
-
-/** Register providers.json change callback (for cross-instance state synchronization) */
-
-export function onProvidersChange(fn: ProvidersChangeListener): () => void {
-  changeListeners.push(fn)
-  return () => {
-    const idx = changeListeners.indexOf(fn)
-    if (idx >= 0)
-      changeListeners.splice(idx, 1)
-  }
-}
-
 function reloadFromDisk() {
   const loaded = readJsonOrNull<Partial<ProvidersConfig>>(getProvidersFilePath())
   cache = withFallback(loaded)
   reverseIndex = rebuildIndex(cache)
 }
 
+let watcherActive = false
+
 /** Start providers.json file monitoring */
 
 export function startProvidersWatcher(): void {
-  if (watching)
+  if (watcherActive)
     return
   const path = getProvidersFilePath()
   watchFile(path, { interval: 2000, persistent: false }, () => {
@@ -217,14 +220,14 @@ export function startProvidersWatcher(): void {
     for (const fn of changeListeners)
       fn()
   })
-  watching = true
+  watcherActive = true
 }
 
 /** Stop file monitoring */
 
 export function stopProvidersWatcher(): void {
-  if (!watching)
+  if (!watcherActive)
     return
   unwatchFile(getProvidersFilePath())
-  watching = false
+  watcherActive = false
 }

@@ -36,7 +36,7 @@ import { logger } from '../../logger';
 import type { AgentServerMessage } from '../../gen/agent_v1_pb';
 import type { AgentSession } from './session';
 import { execMessage } from './stream';
-import { waitForExecClientMessageWithHeartbeat } from './wait';
+import { isExecToolClientError, waitForExecClientMessageWithHeartbeat } from './wait';
 
 /** The upper limit of waiting time for retrieving MCP state - the client needs to query each MCP server, and it is relaxed for blob retrieval. */
 
@@ -201,11 +201,23 @@ export async function* fetchMcpState(params: {
         kickOnly: false,
     });
 
-    const msg = yield* waitForExecClientMessageWithHeartbeat(
-        params.session,
-        execId,
-        MCP_STATE_TIMEOUT_MS,
-    );
+    let msg: Record<string, unknown> | null;
+    try {
+        msg = yield* waitForExecClientMessageWithHeartbeat(
+            params.session,
+            execId,
+            MCP_STATE_TIMEOUT_MS,
+        );
+    } catch (error) {
+        if (!isExecToolClientError(error)) throw error;
+        logger.warn({
+            execId,
+            serverIdentifiers: params.serverIdentifiers,
+            elapsedMs: Date.now() - startedAt,
+            error: error.message,
+        }, '[MCP-STATE] <- client threw error while fetching MCP state');
+        return null;
+    }
 
     if (!msg) {
         logger.warn({ execId, serverIdentifiers: params.serverIdentifiers, elapsedMs: Date.now() - startedAt },

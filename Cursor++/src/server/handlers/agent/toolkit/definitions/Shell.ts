@@ -546,7 +546,7 @@ Important:
 
 export const ShellTool: ToolRegistryEntry = {
     canonicalName: 'Shell',
-    aliases: ["Shell"],
+    aliases: ['Shell', 'shell', 'Bash', 'bash', 'run_terminal_command'],
     cursorToolType: 'shellToolCall',
     execArgsType: 'shellStreamArgs',
     llmToolByProvider: {

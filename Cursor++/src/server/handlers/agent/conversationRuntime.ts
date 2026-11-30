@@ -17,14 +17,13 @@ import { buildMessages, workspaceUris } from './protocol'
 import { checkpoint, editToolCallStreamDelta, heartbeat, kvMessage, partialToolCall, summary, summaryCompleted, summaryStarted, translateStream, userMessageAppended } from './stream'
 import { buildSummaryUserMessage, SUMMARY_SYSTEM_PROMPT } from './summaryPrompt'
 import { finalizeTaskResult, launchTaskTool, runToolCall, type TaskLaunchContext } from './toolRuntime'
-import { awaitExecResultAndClose, waitForPromiseWithHeartbeat } from './wait'
+import { awaitExecResultAndClose, isAgentRunAbortedError, isExecToolClientError, iterateWithHeartbeat, throwIfSessionCancelled, waitForPromiseWithHeartbeat } from './wait'
 import { restoreBlobMessageToLLMMessage } from './transcript'
 import { ActiveTurnTracker, createCurrentTurnUserMessageBlob, readTurnBaseline } from './turnTracker'
 import { contextualizeDynamicMetaTools, partitionCursorBuiltinTools, shouldEnableBuiltinDynamicProfile } from './dynamicTools'
 import { contextualizeSubagentTools } from './subagentCatalog'
 import { addUsage, clampTokenDetails, emptyUsageTotals, estimateContextTokens, getAutoCompactThreshold } from './usage'
-import { isAgentRunAbortedError, throwIfSessionCancelled } from './wait'
-import { isSessionCancelled } from './session'
+import { isSessionCancelled, trackPendingKvSetBlob, waitForPendingKvAcks } from './session'
 import { makeProviderError, makeToolError } from '../errors'
 import { createRepairDiagnostics, hasRepairMutations, repairConversationHistory } from '../llm/transformMessages'
 
@@ -463,9 +462,73 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-function cacheAndBuildKvBlob(id: number, blob: { blobId: string; blobData: string; blobDataRaw?: Uint8Array }): AgentServerMessage {
+function cacheAndBuildKvBlob(
+  id: number,
+  blob: { blobId: string; blobData: string; blobDataRaw?: Uint8Array },
+  session?: AgentSession | null,
+): AgentServerMessage {
   cacheBlob(blob.blobId, blob.blobData)
+  trackPendingKvSetBlob(session, id)
   return kvMessage(id, blob.blobId, blob.blobData, blob.blobDataRaw)
+}
+
+interface CachedConversationMcpState {
+  mcpTools: ParsedRunRequest['mcpTools']
+  mcpMetaTool?: ParsedRunRequest['mcpMetaTool']
+  supportsMcpAuth?: boolean
+}
+
+const MAX_CONVERSATION_MCP_CACHE = 200
+const conversationMcpCache = new Map<string, CachedConversationMcpState>()
+
+function syncConversationMcpContext(parsed: ParsedRunRequest): void {
+  const convId = parsed.conversationId
+  if (!convId)
+    return
+
+  const isFreshConversation = parsed.historyBlobIds.length === 0
+    && !parsed.isResume
+    && !parsed.isBackgroundTaskCompletion
+  const hasMcpPayload = parsed.mcpTools.length > 0
+    || (parsed.mcpMetaTool?.enabled === true && parsed.mcpMetaTool.descriptors.length > 0)
+
+  if (isFreshConversation && !hasMcpPayload) {
+    conversationMcpCache.delete(convId)
+    return
+  }
+
+  if (hasMcpPayload) {
+    conversationMcpCache.delete(convId)
+    conversationMcpCache.set(convId, {
+      mcpTools: [...parsed.mcpTools],
+      ...(parsed.mcpMetaTool ? { mcpMetaTool: parsed.mcpMetaTool } : {}),
+      ...(parsed.supportsMcpAuth !== undefined ? { supportsMcpAuth: parsed.supportsMcpAuth } : {}),
+    })
+    if (conversationMcpCache.size > MAX_CONVERSATION_MCP_CACHE) {
+      const oldestKey = conversationMcpCache.keys().next().value
+      if (oldestKey)
+        conversationMcpCache.delete(oldestKey)
+    }
+    return
+  }
+
+  const cached = conversationMcpCache.get(convId)
+  if (cached && (parsed.isBackgroundTaskCompletion || parsed.isResume || parsed.historyBlobIds.length > 0)) {
+    parsed.mcpTools = [...cached.mcpTools]
+    if (!parsed.mcpMetaTool && cached.mcpMetaTool) {
+      parsed.mcpMetaTool = cached.mcpMetaTool
+    }
+    if (parsed.supportsMcpAuth === undefined && cached.supportsMcpAuth !== undefined) {
+      parsed.supportsMcpAuth = cached.supportsMcpAuth
+    }
+    logger.info({
+      conversationId: convId,
+      isBackgroundTaskCompletion: parsed.isBackgroundTaskCompletion,
+      isResume: parsed.isResume,
+      restoredMcpTools: parsed.mcpTools.length,
+      restoredNamespaces: parsed.mcpMetaTool?.descriptors.length ?? 0,
+    }, '[DYNAMIC-TOOLS] restored cached MCP descriptors for continuation')
+  }
 }
 
 function recordAssistantBlocksIntoTurn(turn: ActiveTurnTracker | null, blocks: LLMContentBlock[]): Array<{ blobId: string, blobData: string }> {
@@ -573,6 +636,7 @@ async function* performInlineAutoSummarize(params: {
   messages: LLMMessage[]
   route: ReturnType<typeof resolveProviderRuntime>
   readPaths: string[]
+  session?: AgentSession | null
 }): AsyncGenerator<AgentServerMessage, {
   newBlobIds: string[]
   newSummaryArchiveIds: string[]
@@ -619,10 +683,16 @@ async function* performInlineAutoSummarize(params: {
       ],
     })
 
-    for await (const event of llmStream) {
-      if (event.type === 'text_delta') {
-        summaryText += event.text
-        yield summary(event.text)
+    for await (const item of iterateWithHeartbeat(llmStream)) {
+      if (params.session)
+        throwIfSessionCancelled(params.session)
+      if (item.kind === 'heartbeat') {
+        yield item.frame
+        continue
+      }
+      if (item.value.type === 'text_delta') {
+        summaryText += item.value.text
+        yield summary(item.value.text)
       }
     }
   }
@@ -651,9 +721,12 @@ async function* performInlineAutoSummarize(params: {
     previousSummaryArchiveIds: summaryArchiveIds,
   })
 
+  trackPendingKvSetBlob(params.session, 1)
   yield kvMessage(1, artifacts.summaryBlobId, artifacts.summaryBlobData)
   for (const [index, archiveBlob] of artifacts.archiveBlobs.entries()) {
-    yield kvMessage(2 + index, archiveBlob.blobId, archiveBlob.blobData, archiveBlob.blobDataRaw)
+    const id = 2 + index
+    trackPendingKvSetBlob(params.session, id)
+    yield kvMessage(id, archiveBlob.blobId, archiveBlob.blobData, archiveBlob.blobDataRaw)
   }
 
   const compactedTokenDetails = clampTokenDetails(
@@ -747,10 +820,14 @@ export async function* handleConversationRun(
   // This prevents the client's "1M" context picker from blowing past a
   // provider's real maximum (e.g. 100milionseek supports 198K, not 1M)
   // which would cause infinite "Reconnecting" loops due to 400 context-too-long.
-  if (parsed.contextTokenLimit === undefined || parsed.contextTokenLimit > route.contextTokenLimit) {
+  if (parsed.contextTokenLimit === undefined) {
+    parsed.contextTokenLimit = route.contextTokenLimit
+  }
+  else if (route.contextTokenLimit > 0 && parsed.contextTokenLimit > route.contextTokenLimit) {
     parsed.contextTokenLimit = route.contextTokenLimit
   }
   const contextTokenLimit = parsed.contextTokenLimit ?? route.contextTokenLimit
+  syncConversationMcpContext(parsed)
   logger.debug({
     conversationId: parsed.conversationId,
     modelId: parsed.modelId,
@@ -949,16 +1026,21 @@ export async function* handleConversationRun(
       : `turn-${Date.now()}`
   let activeTurn: ActiveTurnTracker | null = null
 
+  const trackedKvMessage = (id: number, blobId: string, blobData: string, blobDataRaw?: Uint8Array): AgentServerMessage => {
+    trackPendingKvSetBlob(session, id)
+    return kvMessage(id, blobId, blobData, blobDataRaw)
+  }
+
   const sendSystemScaffoldBlob = function* (
     data: { role: string, content: unknown, toolCallId?: string, toolName?: string, isError?: boolean },
   ): Generator<AgentServerMessage, void, void> {
-    yield* sendAndCacheBlob(kvMessage, 0, data, blobIds)
+    yield* sendAndCacheBlob(trackedKvMessage, 0, data, blobIds)
   }
 
   const sendOrderedBlob = function* (
     data: { role: string, content: unknown, toolCallId?: string, toolName?: string, isError?: boolean },
   ): Generator<AgentServerMessage, void, void> {
-    yield* sendAndCacheBlob(kvMessage, ++blobCounter, data, blobIds)
+    yield* sendAndCacheBlob(trackedKvMessage, ++blobCounter, data, blobIds)
   }
 
   yield heartbeat()
@@ -1013,7 +1095,7 @@ export async function* handleConversationRun(
       fallbackMessageId: syntheticUserMessageId,
     })
     activeTurn = new ActiveTurnTracker(blob.blobId, [], messageId, parsed.dynamicToolCount)
-    yield cacheAndBuildKvBlob(++blobCounter, blob)
+    yield cacheAndBuildKvBlob(++blobCounter, blob, session)
   }
 
   const rebuiltHistory = yield* rebuildConversationHistory({
@@ -1205,7 +1287,30 @@ export async function* handleConversationRun(
 
               const rawArgs = event.arguments ?? current.input ?? ''
               let input: Record<string, unknown> = {}
-              try { input = JSON.parse(rawArgs) } catch {}
+              let parseError: string | undefined
+              if (rawArgs.trim().length > 0) {
+                try {
+                  const parsedArgs = JSON.parse(rawArgs)
+                  if (parsedArgs && typeof parsedArgs === 'object' && !Array.isArray(parsedArgs)) {
+                    input = parsedArgs as Record<string, unknown>
+                  }
+                  else {
+                    parseError = `Tool "${current.name}" arguments must be a JSON object.`
+                  }
+                }
+                catch (err) {
+                  parseError = `Malformed or truncated JSON arguments for tool "${current.name}": ${(err as Error).message}. Re-issue the tool call with valid complete JSON.`
+                  logger.warn({
+                    conversationId: parsed.conversationId,
+                    round,
+                    callId: event.id,
+                    tool: current.name,
+                    rawArgsLen: rawArgs.length,
+                    rawArgsTail: rawArgs.slice(-120),
+                    error: (err as Error).message,
+                  }, '[TOOL] failed to parse tool_use JSON arguments')
+                }
+              }
               if (EDIT_TOOL_NAMES.has(current.name)) {
                 logger.debug({
                   callId: event.id,
@@ -1224,7 +1329,12 @@ export async function* handleConversationRun(
                   } : undefined,
                 }, '[EDIT_NL] final edit tool arguments newline diagnostics')
               }
-              pendingToolCalls.push({ callId: event.id, name: current.name, input })
+              pendingToolCalls.push({
+                callId: event.id,
+                name: current.name,
+                input,
+                ...(parseError ? { parseError } : {}),
+              })
               roundAssistantBlocks.push({ type: 'tool_use', id: event.id, name: current.name, input })
               inflightToolCalls.delete(event.id)
               editPathSent.delete(event.id)
@@ -1316,7 +1426,7 @@ export async function* handleConversationRun(
         lastAssistantContent = roundAssistantBlocks
         const turnBlobs = recordAssistantBlocksIntoTurn(activeTurn, roundAssistantBlocks)
         for (const blob of turnBlobs)
-          yield cacheAndBuildKvBlob(++blobCounter, blob)
+          yield cacheAndBuildKvBlob(++blobCounter, blob, session)
       }
       break
     }
@@ -1328,7 +1438,7 @@ export async function* handleConversationRun(
       lastAssistantContent = assistantContent
       const turnBlobs = recordAssistantBlocksIntoTurn(activeTurn, assistantContent)
       for (const blob of turnBlobs)
-        yield cacheAndBuildKvBlob(++blobCounter, blob)
+        yield cacheAndBuildKvBlob(++blobCounter, blob, session)
 
       const roundContext = route.createRoundContext()
       const roundImageBlocks: LLMContentBlock[] = []
@@ -1346,7 +1456,7 @@ export async function* handleConversationRun(
         // Task falls into the Phase 2 serial path, losing concurrent startup and subagent model parsing.
 
         const executionToolName = resolveExecutionToolName(tc.name, tc.input, parsed.cursorDynamicTools)
-        if ((executionToolName === 'Task' || executionToolName === 'Subagent') && session) {
+        if (!tc.parseError && (executionToolName === 'Task' || executionToolName === 'Subagent') && session) {
           const ctx = yield* launchTaskTool({
             toolCall: tc,
             availableMcpTools: parsed.mcpTools,
@@ -1401,7 +1511,7 @@ export async function* handleConversationRun(
           const completedToolCall = extractCompletedToolCall(frame)
           if (activeTurn && completedToolCall) {
             const toolBlob = activeTurn.addCompletedToolCall(completedToolCall)
-            yield cacheAndBuildKvBlob(++blobCounter, toolBlob)
+            yield cacheAndBuildKvBlob(++blobCounter, toolBlob, session)
           }
           yield frame
         }
@@ -1411,7 +1521,22 @@ export async function* handleConversationRun(
 
       if (taskLaunches.length > 0 && session) {
         const resultPromises = taskLaunches.map(ctx =>
-          awaitExecResultAndClose(session, ctx.execMessageId),
+          awaitExecResultAndClose(session, ctx.execMessageId).catch((error): Record<string, unknown> => {
+            if (!isExecToolClientError(error)) throw error
+            logger.warn({
+              conversationId: parsed.conversationId,
+              callId: ctx.tc.callId,
+              execMessageId: error.execMessageId,
+              error: error.message,
+            }, '[TOOL] subagent exec threw non-abort error; returning subagent error')
+            return {
+              execClientMessage: {
+                subagentResult: {
+                  error: { error: error.message || 'subagent client execution error' },
+                },
+              },
+            }
+          }),
         )
         const results = yield* waitForPromiseWithHeartbeat(Promise.all(resultPromises))
         for (let i = 0; i < taskLaunches.length; i++) {
@@ -1419,7 +1544,7 @@ export async function* handleConversationRun(
           const completedToolCall = extractCompletedToolCall(frame)
           if (activeTurn && completedToolCall) {
             const toolBlob = activeTurn.addCompletedToolCall(completedToolCall)
-            yield cacheAndBuildKvBlob(++blobCounter, toolBlob)
+            yield cacheAndBuildKvBlob(++blobCounter, toolBlob, session)
           }
           yield frame
         }
@@ -1464,7 +1589,7 @@ export async function* handleConversationRun(
       }
 
       ({ nextIndex: nextBlobbedMessageIndex, blobCounter } = yield* flushMessageBlobs(
-        kvMessage,
+        trackedKvMessage,
         messages,
         nextBlobbedMessageIndex,
         blobCounter,
@@ -1481,7 +1606,7 @@ export async function* handleConversationRun(
       const allBlobIdsForCheckpoint = [...parsed.historyBlobIds, ...blobIds]
       const materializedTurnBlob = activeTurn?.materializeTurnBlob()
       if (materializedTurnBlob)
-        yield cacheAndBuildKvBlob(++blobCounter, materializedTurnBlob)
+        yield cacheAndBuildKvBlob(++blobCounter, materializedTurnBlob, session)
       yield emitRollingCheckpoint({
         conversationId: parsed.conversationId,
         round,
@@ -1530,6 +1655,7 @@ export async function* handleConversationRun(
           messages,
           route,
           readPaths: [...readContext.readPaths],
+          session,
         })
 
         if (compactionResult) {
@@ -1589,7 +1715,7 @@ export async function* handleConversationRun(
   }
 
   ({ nextIndex: nextBlobbedMessageIndex, blobCounter } = yield* flushMessageBlobs(
-    kvMessage,
+    trackedKvMessage,
     messages,
     nextBlobbedMessageIndex,
     blobCounter,
@@ -1600,7 +1726,7 @@ export async function* handleConversationRun(
 
   const finalTurnBlob = activeTurn?.materializeTurnBlob()
   if (finalTurnBlob)
-    yield cacheAndBuildKvBlob(++blobCounter, finalTurnBlob)
+    yield cacheAndBuildKvBlob(++blobCounter, finalTurnBlob, session)
 
   yield emitFinalCheckpoint({
     conversationId: parsed.conversationId,
@@ -1620,12 +1746,10 @@ export async function* handleConversationRun(
   })
 
   // The SSE transport closes the underlying WritableIterable immediately after the response stream ends,
-
-  // The client ControlledKvManager processes setBlobArgs (setBlob + write setBlobResult) asynchronously
-
-  // It may not be completed yet, resulting in a "WritableIterable already closed" error.
-
-  // The tail heartbeat extends the stream survival time to allow the client to process the last batch of blob ACKs.
+  // while the client ControlledKvManager processes setBlobArgs (setBlob + write setBlobResult) asynchronously.
+  // Awaiting pending setBlobResult ACKs briefly prevents "Error writing setBlobResult: WritableIterable already closed".
+  if (session)
+    await waitForPendingKvAcks(session, 350)
 
   yield heartbeat()
 }
