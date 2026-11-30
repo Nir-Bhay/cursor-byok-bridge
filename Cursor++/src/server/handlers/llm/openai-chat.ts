@@ -67,11 +67,14 @@ export class OpenAIChatProvider implements LLMProvider {
         const stream = await this.client.chat.completions.create(params);
 
         const toolCalls = new Map<number, { id: string; name: string; args: string }>();
+        const completedToolCallIds = new Set<string>();
         let usage: { inputTokens: number; outputTokens: number; cacheReadTokens?: number } | null = null;
         let sawToolCalls = false;
         let wasThinking = false;
         let inThinkTag = false;
         let thinkBuffer = '';
+        let textChars = 0;
+        let thinkingChars = 0;
 
         for await (const chunk of stream) {
             if (chunk.usage) {
@@ -98,6 +101,7 @@ export class OpenAIChatProvider implements LLMProvider {
             const reasoningChunk = delta.reasoning_content ?? delta.reasoning ?? delta.thought ?? delta.thinking;
             if (typeof reasoningChunk === 'string' && reasoningChunk.length > 0) {
                 wasThinking = true;
+                thinkingChars += reasoningChunk.length;
                 yield { type: 'thinking_delta', text: reasoningChunk };
             }
 
@@ -109,6 +113,7 @@ export class OpenAIChatProvider implements LLMProvider {
                     const startIdx = text.indexOf('<think>');
                     const before = text.slice(0, startIdx);
                     if (before) {
+                        textChars += before.length;
                         yield { type: 'text_delta', text: before };
                     }
                     inThinkTag = true;
@@ -122,6 +127,7 @@ export class OpenAIChatProvider implements LLMProvider {
                     if (endIdx >= 0) {
                         const thinkingPart = thinkBuffer.slice(0, endIdx);
                         if (thinkingPart) {
+                            thinkingChars += thinkingPart.length;
                             yield { type: 'thinking_delta', text: thinkingPart };
                         }
                         yield { type: 'thinking_done' };
@@ -130,11 +136,13 @@ export class OpenAIChatProvider implements LLMProvider {
                         const after = thinkBuffer.slice(endIdx + 8);
                         thinkBuffer = '';
                         if (after) {
+                            textChars += after.length;
                             yield { type: 'text_delta', text: after };
                         }
                     } else if (thinkBuffer.length > 8) {
                         // Flush safe prefix while keeping 8 chars in case </think> spans chunks
                         const safeLen = thinkBuffer.length - 8;
+                        thinkingChars += safeLen;
                         yield { type: 'thinking_delta', text: thinkBuffer.slice(0, safeLen) };
                         thinkBuffer = thinkBuffer.slice(safeLen);
                     }
@@ -143,6 +151,7 @@ export class OpenAIChatProvider implements LLMProvider {
                         yield { type: 'thinking_done' };
                         wasThinking = false;
                     }
+                    textChars += text.length;
                     yield { type: 'text_delta', text };
                 }
             }
@@ -150,6 +159,7 @@ export class OpenAIChatProvider implements LLMProvider {
             if (Array.isArray(delta.tool_calls)) {
                 if (wasThinking) {
                     if (thinkBuffer) {
+                        thinkingChars += thinkBuffer.length;
                         yield { type: 'thinking_delta', text: thinkBuffer };
                         thinkBuffer = '';
                     }
@@ -185,7 +195,8 @@ export class OpenAIChatProvider implements LLMProvider {
 
             if (choice?.finish_reason === 'tool_calls') {
                 for (const [, toolCall] of toolCalls) {
-                    if (toolCall.id) {
+                    if (toolCall.id && !completedToolCallIds.has(toolCall.id)) {
+                        completedToolCallIds.add(toolCall.id);
                         yield { type: 'tool_use_done', id: toolCall.id, arguments: toolCall.args || undefined };
                     }
                 }
@@ -194,10 +205,65 @@ export class OpenAIChatProvider implements LLMProvider {
 
         if (wasThinking) {
             if (thinkBuffer) {
+                thinkingChars += thinkBuffer.length;
                 yield { type: 'thinking_delta', text: thinkBuffer };
                 thinkBuffer = '';
             }
             yield { type: 'thinking_done' };
+            wasThinking = false;
+        }
+
+        // Finalize any tool calls that were started but not yet marked done
+        for (const [, toolCall] of toolCalls) {
+            if (toolCall.id && !completedToolCallIds.has(toolCall.id)) {
+                completedToolCallIds.add(toolCall.id);
+                yield { type: 'tool_use_done', id: toolCall.id, arguments: toolCall.args || undefined };
+            }
+        }
+
+        // Upstream SSE truncation recovery:
+        // Some upstream servers (e.g. Packet.ai 1017 or proxy drops) end the SSE stream abruptly after thinking,
+        // without emitting content tokens or tool calls. When this occurs, run a non-streaming recovery
+        // so Cursor never receives an empty turn or collapses the thinking bubble.
+        if (!sawToolCalls && textChars === 0) {
+            logger.warn({ model: request.model, thinkingChars }, '[OAI_CHAT] Stream finished with 0 text tokens and no tool calls; running non-streaming recovery');
+            try {
+                const fallbackParams: Record<string, unknown> = {
+                    ...params,
+                    stream: false,
+                };
+                delete fallbackParams.stream_options;
+                const fallbackRes = await this.client.chat.completions.create(fallbackParams as any);
+                const choice = (fallbackRes as any)?.choices?.[0];
+                const msg = choice?.message;
+                if (msg) {
+                    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+                        sawToolCalls = true;
+                        for (let i = 0; i < msg.tool_calls.length; i++) {
+                            const tc = msg.tool_calls[i];
+                            const callId = tc.id || `call_rec_${i}`;
+                            const fnName = tc.function?.name || '';
+                            const fnArgs = tc.function?.arguments || '{}';
+                            yield { type: 'tool_use_start', id: callId, name: fnName };
+                            yield { type: 'tool_use_delta', id: callId, input: fnArgs };
+                            yield { type: 'tool_use_done', id: callId, arguments: fnArgs };
+                        }
+                    } else if (typeof msg.content === 'string' && msg.content.length > 0) {
+                        yield { type: 'text_delta', text: msg.content };
+                        textChars += msg.content.length;
+                    }
+                }
+            } catch (fallbackErr) {
+                logger.error({ err: fallbackErr, model: request.model }, '[OAI_CHAT] Non-streaming recovery failed');
+            }
+
+            // Guaranteed non-empty content: If both stream and fallback returned 0 text and no tools after thinking,
+            // emit a helpful conversational response so the assistant doesn't collapse into an empty bubble.
+            if (!sawToolCalls && textChars === 0 && thinkingChars > 0) {
+                const safeGreeting = "I have finished thinking through your request. How can I help you proceed?";
+                yield { type: 'text_delta', text: safeGreeting };
+                textChars += safeGreeting.length;
+            }
         }
 
         yield {
