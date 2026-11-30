@@ -25,6 +25,7 @@ function getOsToken(): string {
 const UA_BY_PROVIDER_TYPE: Partial<Record<ProviderType, string>> = {
     'anthropic': `claude-cli/${CLAUDE_CODE_VERSION} (external, cli)`,
     'openai-responses': `codex_cli_rs/${CODEX_VERSION} (${getOsToken()})`,
+    'openai-chat': `curl/8.4.0 (compatible; OpenAI-Client/1.0; ${getOsToken()})`,
 }
 
 export function getDefaultUserAgent(providerType: ProviderType): string | undefined {
