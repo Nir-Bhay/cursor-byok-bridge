@@ -159,13 +159,24 @@ export class PanelProvider implements vscode.WebviewViewProvider {
             }
             const json = await resp.json() as any
             const raw = json.data || json.models || []
-            const models = raw.map((m: any) => ({
-              // OpenAI: m.id; Anthropic: m.id; Gemini: m.name (e.g. "models/gemini-2.5-flash")
-              id: m.id || m.name || m.model || '',
-              created: m.created || 0,
-              ownedBy: m.owned_by || '',
-              displayName: m.displayName || '',
-            })).filter((m: any) => m.id)
+            const models = raw.map((m: any) => {
+              const ctx = Number(m.context_length ?? m.context_window ?? m.contextTokenLimit ?? m.inputTokenLimit ?? m.top_provider?.context_length)
+              const out = Number(m.max_output_tokens ?? m.max_completion_tokens ?? m.maxOutputTokens ?? m.outputTokenLimit ?? m.top_provider?.max_completion_tokens)
+              const params = Array.isArray(m.supported_parameters) ? m.supported_parameters : []
+              const supportsThinking = typeof m.supportsThinking === 'boolean'
+                ? m.supportsThinking
+                : params.some((p: unknown) => p === 'reasoning' || p === 'reasoning_effort') ? true : undefined
+              return {
+                // OpenAI: m.id; Anthropic: m.id; Gemini: m.name (e.g. "models/gemini-2.5-flash")
+                id: m.id || m.name || m.model || '',
+                created: m.created || 0,
+                ownedBy: m.owned_by || '',
+                displayName: m.displayName || '',
+                ...(Number.isInteger(ctx) && ctx > 0 ? { contextTokenLimit: ctx } : {}),
+                ...(Number.isInteger(out) && out > 0 ? { maxOutputTokens: out } : {}),
+                ...(supportsThinking !== undefined ? { thinking: supportsThinking } : {}),
+              }
+            }).filter((m: any) => m.id)
             models.sort((a: any, b: any) => (b.created || 0) - (a.created || 0))
             this.view?.webview.postMessage({ type: 'remoteModelsResult', pid, models })
           }

@@ -78,10 +78,15 @@ export class OpenAIChatProvider implements LLMProvider {
                 ...diagnostics,
             }, '[HISTORY_REPAIR] provider conversation transformed');
         }
+        const lowerModel = (request.model || '').toLowerCase();
+        const isStealthReasoning = /tinsel-alpha|(?:^|\/)stealth\//.test(lowerModel) && !/glyph-cluster/.test(lowerModel);
+        const safeMaxTokens = isStealthReasoning
+            ? Math.max(request.maxTokens ?? 32768, 16384)
+            : (request.maxTokens ?? 8192);
         const params: ChatCompletionCreateParamsStreaming = {
             model: request.model,
             messages: encodeOpenAIRequestMessages(transformed),
-            max_tokens: request.maxTokens ?? 8192,
+            max_tokens: safeMaxTokens,
             stream: true,
             stream_options: { include_usage: true },
             ...(request.conversationId ? { prompt_cache_key: request.conversationId } : {}),
@@ -93,10 +98,14 @@ export class OpenAIChatProvider implements LLMProvider {
         }
 
         // OpenAI reasoning_effort: minimal | low | medium | high | xhigh | max
-        // Only send reasoning_effort when thinking is explicitly enabled for the model.
-        // Sending it to a model that doesn't support it triggers "Thinking configuration incomplete".
+        // Normalize invalid levels ('minimal', or 'off' on mandatory-thinking stealth models)
+        // so upstream endpoints do not reject the request with 400.
         if (request.thinking && request.thinkingLevel) {
-            params.reasoning_effort = request.thinkingLevel;
+            const strictNoMinimal = /tinsel-alpha|flint-v1|(?:^|\/)stealth\//.test(lowerModel);
+            let effort: string = request.thinkingLevel;
+            if (strictNoMinimal && effort === 'minimal') effort = 'low';
+            if (isStealthReasoning && (effort === 'off' || effort === 'none')) effort = 'low';
+            params.reasoning_effort = effort as typeof request.thinkingLevel;
         }
 
         const stream = await this.client.chat.completions.create(params);

@@ -35,7 +35,89 @@ function formatModelDisplayName(apiModel: string): string {
 
 function isLikelyReasoningModel(apiModel: string): boolean {
   const lower = (apiModel || '').toLowerCase()
-  return /(?:^|[-/])(r1|o1|o3|o4|qwq|reason|thinking|think|deepseek-v4|opus-4|opus-5|sonnet-4|sonnet-5|gemini-2\.5|gemini-3)/.test(lower)
+  return /(?:^|[-/])(?:r1|o1|o3|o4|qwq|reason|thinking|think|deepseek-v4|opus-4|opus-5|sonnet-4|sonnet-5|fable-5|gemini-2\.5|gemini-3|gemini-4|tinsel-alpha|flint-v1|coding-router|glm-5)/.test(lower)
+}
+
+function inferRemoteModelDefaults(apiModel: string, remote?: any, providerType?: string): {
+  contextTokenLimit: number
+  maxOutputTokens: number
+  thinking: boolean
+  thinkingLevel?: string
+  parameters?: Record<string, unknown>
+  fastMode?: boolean
+} {
+  const lower = (apiModel || '').toLowerCase()
+  const upstreamCtx = typeof remote?.contextTokenLimit === 'number' && remote.contextTokenLimit > 0 ? remote.contextTokenLimit : undefined
+  const upstreamOut = typeof remote?.maxOutputTokens === 'number' && remote.maxOutputTokens > 0 ? remote.maxOutputTokens : undefined
+
+  if (/tinsel-alpha|(?:^|\/)stealth\//.test(lower) && !/glyph-cluster/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 256000,
+      maxOutputTokens: upstreamOut ?? 32768,
+      thinking: true,
+      thinkingLevel: 'low',
+      parameters: { reasoning: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    }
+  }
+  if (/flint-v1/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 256000,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: true,
+      thinkingLevel: 'low',
+      parameters: { reasoning: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    }
+  }
+  if (/glyph-cluster|beam-contributor/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 256000,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: false,
+    }
+  }
+  if (/nvfp4/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 131072,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: true,
+      thinkingLevel: 'medium',
+      fastMode: true,
+    }
+  }
+  if (/minimax-m3/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 131072,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: false,
+      fastMode: true,
+    }
+  }
+  if (/coding-router/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 200000,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: !/claude-coding-router/.test(lower),
+      ...(/claude-coding-router/.test(lower) ? {} : { thinkingLevel: 'medium' }),
+      fastMode: true,
+    }
+  }
+  if (/deepseek-v4\.1|glm-5\.3|tencent\/hy4|hy4-flash/.test(lower)) {
+    return {
+      contextTokenLimit: upstreamCtx ?? 1048576,
+      maxOutputTokens: upstreamOut ?? 16384,
+      thinking: true,
+      thinkingLevel: 'medium',
+    }
+  }
+  const thinking = remote?.thinking ?? isLikelyReasoningModel(apiModel)
+  return {
+    contextTokenLimit: upstreamCtx ?? (/claude|opus|sonnet|fable/.test(lower) ? 200000 : 128000),
+    maxOutputTokens: upstreamOut ?? (thinking ? 16384 : 8192),
+    thinking,
+    ...(thinking && (providerType === 'openai-chat' || providerType === 'openai-responses' || providerType === 'anthropic' || providerType === 'gemini')
+      ? { thinkingLevel: 'medium' }
+      : {}),
+  }
 }
 
 function clone<T>(v: T): T {
@@ -776,7 +858,7 @@ export function initApp(Alpine: AlpineType) {
       m.apiModel = entry.id
       if (!m.displayName?.trim())
         m.displayName = entry.name
-      if (m.contextTokenLimit === undefined || m.contextTokenLimit === null) {
+      if (m.contextTokenLimit === undefined || m.contextTokenLimit === null || m.contextTokenLimit === 128000) {
         m.contextTokenLimit = entry.contextLimit
         m.contextTokenLimitForMaxMode = entry.contextLimit
       }
@@ -787,7 +869,7 @@ export function initApp(Alpine: AlpineType) {
           m.thinkingLevel = pType === 'anthropic' ? 'high' : 'medium'
         }
       }
-      if ((m.maxOutputTokens === undefined || m.maxOutputTokens === null) && entry.outputLimit)
+      if ((m.maxOutputTokens === undefined || m.maxOutputTokens === null || m.maxOutputTokens === 8192) && entry.outputLimit)
         m.maxOutputTokens = entry.outputLimit
       if (m.supportsAgent === undefined)
         m.supportsAgent = entry.toolCall
@@ -881,15 +963,19 @@ export function initApp(Alpine: AlpineType) {
       const models = d.models || []
       const lastModel = models[models.length - 1]
       if (lastModel) {
+        const remoteEntry = (this.remoteModels[pid]?.models || []).find((rm: any) => rm.id === modelId)
+        const defaults = inferRemoteModelDefaults(modelId, remoteEntry, d.type)
         lastModel.apiModel = modelId
-        lastModel.displayName = formatModelDisplayName(modelId)
-        lastModel.contextTokenLimit = 128000
-        lastModel.maxOutputTokens = 8192
-        if (isLikelyReasoningModel(modelId)) {
-          lastModel.thinking = true
-          if (d.type === 'openai-chat' || d.type === 'openai-responses' || d.type === 'anthropic' || d.type === 'gemini')
-            lastModel.thinkingLevel = 'medium'
-        }
+        lastModel.displayName = remoteEntry?.displayName || formatModelDisplayName(modelId)
+        lastModel.contextTokenLimit = defaults.contextTokenLimit
+        lastModel.maxOutputTokens = defaults.maxOutputTokens
+        lastModel.thinking = defaults.thinking
+        if (defaults.thinkingLevel)
+          lastModel.thinkingLevel = defaults.thinkingLevel
+        if (defaults.parameters)
+          lastModel.parameters = defaults.parameters
+        if (defaults.fastMode !== undefined)
+          lastModel.fastMode = defaults.fastMode
         // Expand the new model panel
 
         if (!this.modelExpanded[pid])
