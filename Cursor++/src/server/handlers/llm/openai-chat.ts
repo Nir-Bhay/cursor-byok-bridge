@@ -83,9 +83,24 @@ export class OpenAIChatProvider implements LLMProvider {
         const safeMaxTokens = isStealthReasoning
             ? Math.max(request.maxTokens ?? 32768, 16384)
             : (request.maxTokens ?? 8192);
+        const encodedMessages = encodeOpenAIRequestMessages(transformed);
+        // reflection/beam-contributor:free rejects any assistant history message that
+        // lacks a non-empty reasoning_content field (DeepSeek-style validation), even
+        // when the assistant turn only contains text or tool_calls. Backfill a space
+        // so multi-turn agent conversations don't fail with 400 invalid_request_error.
+        if (/beam-contributor/i.test(lowerModel)) {
+            for (const msg of encodedMessages) {
+                if (msg.role !== 'assistant')
+                    continue;
+                const assistant = msg as unknown as { reasoning_content?: unknown };
+                if (typeof assistant.reasoning_content !== 'string' || assistant.reasoning_content.length === 0) {
+                    assistant.reasoning_content = ' ';
+                }
+            }
+        }
         const params: ChatCompletionCreateParamsStreaming = {
             model: request.model,
-            messages: encodeOpenAIRequestMessages(transformed),
+            messages: encodedMessages,
             max_tokens: safeMaxTokens,
             stream: true,
             stream_options: { include_usage: true },

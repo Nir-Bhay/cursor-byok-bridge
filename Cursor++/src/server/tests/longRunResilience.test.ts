@@ -497,6 +497,48 @@ describe('openAIChatProvider stream resilience & error classification', () => {
     })
   })
 
+  it('backfills non-empty reasoning_content on assistant history for beam-contributor', async () => {
+    const provider = new OpenAIChatProvider({
+      id: 'oai-test',
+      name: 'OAI Test',
+      type: 'openai-chat',
+      baseUrl: 'https://example.invalid/v1',
+      auth: { kind: 'apiKey', value: 'test-key' },
+      models: [],
+    })
+
+    let captured: { messages?: Array<Record<string, unknown>> } | undefined
+    ;(provider as unknown as { client: unknown }).client = {
+      chat: {
+        completions: {
+          create: vi.fn(async (params: { messages?: Array<Record<string, unknown>> }) => {
+            captured = params
+            return (async function* () {
+              yield { choices: [{ delta: { content: 'OK' }, finish_reason: 'stop' }] }
+            })()
+          }),
+        },
+      },
+    }
+
+    const events: LLMStreamEvent[] = []
+    for await (const ev of provider.stream({
+      model: 'reflection/beam-contributor:free',
+      messages: [
+        { role: 'user', content: 'hi' },
+        { role: 'assistant', content: [{ type: 'text', text: 'hello' }] },
+        { role: 'user', content: 'again' },
+      ],
+    })) {
+      events.push(ev)
+    }
+
+    const assistant = captured?.messages?.find(m => m.role === 'assistant')
+    expect(typeof assistant?.reasoning_content).toBe('string')
+    expect((assistant?.reasoning_content as string).length).toBeGreaterThan(0)
+    expect(events.some(e => e.type === 'text_delta' && e.text === 'OK')).toBe(true)
+  })
+
   it('marks non-recoverable errors non-retryable and keeps transient network/rate errors retryable', () => {
     expect(makeProviderError(new Error('400 Thinking configuration incomplete')).metadata).toBeDefined()
     const nonRetryMsgs = [
